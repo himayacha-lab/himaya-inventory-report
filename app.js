@@ -1,0 +1,1055 @@
+const STORAGE_KEY = "himaya-system-v1";
+const USERS_KEY = "himaya-users-v1";
+const SESSION_KEY = "himaya-session-v1";
+const THEME_KEY = "himaya-theme-v1";
+
+const demoData = {
+  categories: [
+    { id: "CAT1", name: "Hardware" },
+    { id: "CAT2", name: "Agricultural" },
+    { id: "CAT3", name: "Poultry" }
+  ],
+  items: [
+    { id: "I1", description: "Rice", categoryId: "CAT2", quantity: 42, unit: "Sack", price: 2400, reorder: 10 },
+    { id: "I2", description: "Cooking Oil", categoryId: "CAT2", quantity: 18, unit: "Gallon", price: 480, reorder: 5 },
+    { id: "I3", description: "Sugar", categoryId: "CAT2", quantity: 7, unit: "Kilo grams", price: 95, reorder: 10 },
+    { id: "I4", description: "Eggs", categoryId: "CAT3", quantity: 120, unit: "Pieces", price: 9, reorder: 30 }
+  ],
+  customers: [
+    { id: "C1", name: "Juan Dela Cruz", account: "AC-001", address: "Poblacion, Himaya", phone: "09171234567", email: "juan@example.com", borrowed: 1500, creditedDate: "2026-12-01", repayments: [], items: [{ description: "Rice", quantity: 1, unit: "Sack", subtotal: 2400, interestRate: 5, total: 2520 }] },
+    { id: "C2", name: "Maria Santos", account: "AC-002", address: "", phone: "09180000000", email: "", borrowed: 0, creditedDate: "", repayments: [], items: [] }
+  ],
+  sales: [],
+  journal: []
+};
+
+let state = loadState();
+let editingCustomerId = null;
+let editingCategoryId = null;
+let editingMemberUsername = null;
+let activeView = "dashboard";
+let currentUser = null;
+let customerDocumentData = {};
+let itemImageData = "";
+
+function loadState() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
+    if (saved && saved.items && saved.customers) {
+      const legacyCategoryMap = { Groceries: "Agricultural", Household: "Hardware", General: "Poultry" };
+      if (Array.isArray(saved.categories)) {
+        saved.categories = saved.categories.map(category => ({
+          ...category,
+          name: legacyCategoryMap[category.name] || category.name
+        }));
+      } else {
+        saved.categories = structuredClone(demoData.categories);
+      }
+      demoData.categories.forEach(required => {
+        if (!saved.categories.some(category => category.name === required.name)) {
+          saved.categories.push({ ...required });
+        }
+      });
+      saved.items = saved.items.map(item => {
+        const agriculturalId = saved.categories.find(c => c.name === "Agricultural")?.id;
+        const poultryId = saved.categories.find(c => c.name === "Poultry")?.id;
+        const legacyAgricultural = ["Rice", "Cooking Oil", "Sugar"].includes(item.description);
+        const legacyPoultry = item.description === "Eggs";
+        return {
+          ...item,
+          image: item.image || "",
+          categoryId: legacyAgricultural
+            ? agriculturalId || item.categoryId
+            : legacyPoultry
+              ? poultryId || item.categoryId
+              : item.categoryId || saved.categories[0]?.id || ""
+        };
+      });
+      saved.customers = saved.customers.map(c => ({
+        ...c,
+        phone: c.phone || "",
+        creditedDate: c.creditedDate || "",
+        repayments: Array.isArray(c.repayments) ? c.repayments : [],
+        signature: c.signature || "",
+        documents: c.documents || {},
+        items: Array.isArray(c.items) ? c.items : []
+      }));
+      return saved;
+    }
+    return structuredClone(demoData);
+  } catch {
+    return structuredClone(demoData);
+  }
+}
+
+function saveState() {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+}
+
+function money(value) {
+  return new Intl.NumberFormat("en-PH", { style: "currency", currency: "PHP" }).format(Number(value) || 0);
+}
+
+function escapeHtml(value) {
+  return String(value ?? "").replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#039;" }[char]));
+}
+
+function uid(prefix) {
+  return `${prefix}${Date.now()}${Math.floor(Math.random() * 1000)}`;
+}
+
+function showToast(message) {
+  const toast = document.getElementById("toast");
+  toast.textContent = message;
+  toast.classList.add("show");
+  setTimeout(() => toast.classList.remove("show"), 2200);
+}
+
+function navigate(view) {
+  activeView = view;
+  document.querySelectorAll(".view").forEach(el => el.classList.toggle("active", el.id === view));
+  document.querySelectorAll(".nav-btn").forEach(el => el.classList.toggle("active", el.dataset.view === view));
+  document.getElementById("pageTitle").textContent = view === "pos" ? "Point of Sale" : view.charAt(0).toUpperCase() + view.slice(1);
+  if (view === "dashboard") renderDashboard();
+  if (view === "pos") renderPos();
+  if (view === "inventory") renderInventory();
+  if (view === "customers") renderCustomers();
+  if (view === "journal") renderJournal();
+  if (view === "financial") renderFinancial();
+  if (view === "members") renderMembers();
+  if (view === "codebackup") document.getElementById("codeBackupStatus").textContent = "";
+  applySearch(document.getElementById("globalSearch").value);
+}
+
+function applySearch(query) {
+  const term = query.trim().toLowerCase();
+  const view = document.getElementById(activeView);
+  if (!view) return;
+  view.querySelectorAll("tbody").forEach(tbody => {
+    [...tbody.children].forEach(row => {
+      row.hidden = Boolean(term) && !row.textContent.toLowerCase().includes(term);
+    });
+  });
+  if (activeView === "dashboard") {
+    document.querySelectorAll("#lowStockList .compact-item").forEach(row => {
+      row.hidden = Boolean(term) && !row.textContent.toLowerCase().includes(term);
+    });
+  }
+  if (activeView === "customers") {
+    document.querySelectorAll(".customer-account").forEach(account => {
+      account.hidden = Boolean(term) && !account.textContent.toLowerCase().includes(term);
+    });
+  }
+}
+
+function renderDashboard() {
+  const inventoryValue = state.items.reduce((sum, item) => sum + item.quantity * item.price, 0);
+  const today = new Date().toISOString().slice(0, 10);
+  const todaySales = state.sales.filter(s => s.date.slice(0, 10) === today).reduce((sum, s) => sum + s.total, 0);
+  const balances = state.customers.reduce((sum, c) =>
+    sum + Math.max(0, c.borrowed - c.repayments.reduce((paid, p) => paid + p.amount, 0)), 0);
+  const low = state.items.filter(i => i.quantity <= i.reorder);
+  document.getElementById("dashInventoryValue").textContent = money(inventoryValue);
+  document.getElementById("dashSales").textContent = money(todaySales);
+  document.getElementById("dashBalances").textContent = money(balances);
+  document.getElementById("dashLowStock").textContent = low.length;
+  document.getElementById("lowStockBadge").textContent = low.length;
+  document.getElementById("lowStockDropdown").innerHTML = low.length
+    ? low.map(i => `<div class="notification-item"><span>${escapeHtml(i.description)}</span><strong>${i.quantity} ${escapeHtml(i.unit)}</strong></div>`).join("")
+    : `<div class="notification-item"><span>All items are well stocked</span></div>`;
+  document.getElementById("recentSales").innerHTML = state.sales.slice(-5).reverse().map(s =>
+    `<tr><td>${escapeHtml(s.receipt)}</td><td>${escapeHtml(s.customerName)}</td><td>${money(s.total)}</td><td>${escapeHtml(s.payment)}</td></tr>`
+  ).join("") || `<tr><td colspan="4">No sales yet</td></tr>`;
+  document.getElementById("lowStockList").innerHTML = low.map(i =>
+    `<div class="compact-item"><span>${escapeHtml(i.description)}</span><strong>${i.quantity} ${escapeHtml(i.unit)}</strong></div>`
+  ).join("") || `<div class="compact-item"><span>All items are well stocked</span></div>`;
+}
+
+function renderPos() {
+  document.getElementById("posReceipt").value = `R-${Date.now().toString().slice(-8)}`;
+  document.getElementById("posCustomer").innerHTML = `<option value="">Walk-in customer</option>` +
+    state.customers.map(c => `<option value="${c.id}">${escapeHtml(c.name)} (${escapeHtml(c.account)})</option>`).join("");
+  ["Hardware", "Agricultural", "Poultry"].forEach(category => {
+    const tbody = document.getElementById(`posLines${category}`);
+    if (!tbody.children.length) addPosLine(category);
+  });
+  updatePosTotal();
+}
+
+function itemOptions(category, selected = "") {
+  const categoryRecord = state.categories.find(c => c.name === category);
+  return `<option value="">Select item</option>` + state.items.filter(i => i.categoryId === categoryRecord?.id).map(i =>
+    `<option value="${i.id}" ${i.id === selected ? "selected" : ""}>${escapeHtml(i.description)} (${i.quantity} ${escapeHtml(i.unit)})</option>`
+  ).join("");
+}
+
+function addPosLine(category) {
+  const tr = document.createElement("tr");
+  tr.innerHTML = `<td><div class="pos-product-placeholder">No image</div></td>
+    <td><select class="pos-item">${itemOptions(category)}</select></td>
+    <td><input class="pos-qty" type="number" min="0.01" step="0.01" value="1"></td>
+    <td><input class="pos-unit" readonly></td>
+    <td><input class="pos-price" type="number" min="0" step="0.01" readonly></td>
+    <td class="pos-amount">?0.00</td>
+    <td class="no-print"><button type="button" class="btn danger remove-line">Remove</button></td>`;
+  document.getElementById(`posLines${category}`).appendChild(tr);
+  tr.querySelector(".pos-item").addEventListener("change", () => updatePosLine(tr));
+  tr.querySelector(".pos-qty").addEventListener("input", () => updatePosLine(tr));
+  tr.querySelector(".remove-line").addEventListener("click", () => { tr.remove(); updatePosTotal(); });
+}
+
+function updatePosLine(tr) {
+  const item = state.items.find(i => i.id === tr.querySelector(".pos-item").value);
+  const qty = Number(tr.querySelector(".pos-qty").value) || 0;
+  tr.querySelector(".pos-unit").value = item?.unit || "";
+  tr.querySelector(".pos-price").value = item?.price || 0;
+  tr.querySelector("td:first-child").innerHTML = item?.image
+    ? `<img class="pos-product-image" src="${item.image}" alt="${escapeHtml(item.description)}">`
+    : `<div class="pos-product-placeholder">No image</div>`;
+  tr.querySelector(".pos-amount").textContent = money(item ? item.price * qty : 0);
+  updatePosTotal();
+}
+
+function updatePosTotal() {
+  let total = 0;
+  document.querySelectorAll(".pos-category-section tbody tr").forEach(tr => {
+    const item = state.items.find(i => i.id === tr.querySelector(".pos-item").value);
+    total += item ? item.price * (Number(tr.querySelector(".pos-qty").value) || 0) : 0;
+  });
+  const tax = Number(document.getElementById("posTax").value) || 0;
+  const discount = Number(document.getElementById("posDiscount").value) || 0;
+  document.getElementById("posSubtotal").textContent = money(total);
+  document.getElementById("posTotal").textContent = money(Math.max(0, total + tax - discount));
+}
+
+function renderInventory() {
+  const categoryOptions = state.categories.map(c =>
+    `<option value="${c.id}">${escapeHtml(c.name)}</option>`
+  ).join("");
+  document.getElementById("itemCategory").innerHTML = `<option value="">Select category</option>${categoryOptions}`;
+  document.getElementById("inventoryTable").innerHTML = state.items.map(i => {
+    const low = i.quantity <= i.reorder;
+    const category = state.categories.find(c => c.id === i.categoryId);
+    const image = i.image ? `<img class="pos-product-image" src="${i.image}" alt="${escapeHtml(i.description)}">` : `<div class="pos-product-placeholder">No image</div>`;
+    return `<tr><td>${image}</td><td>${escapeHtml(i.description)}</td><td>${escapeHtml(category?.name || "Uncategorized")}</td><td>${i.quantity}</td><td>${escapeHtml(i.unit)}</td><td>${money(i.price)}</td><td>${money(i.quantity * i.price)}</td><td><span class="status ${low ? "low" : "good"}">${low ? "Low stock" : "In stock"}</span></td><td class="no-print"><button class="icon-btn delete delete-item" data-id="${i.id}" data-admin aria-label="Delete ${escapeHtml(i.description)}" title="Delete">${deleteIcon()}</button></td></tr>`;
+  }).join("") || `<tr><td colspan="9">No inventory items</td></tr>`;
+  renderCategories();
+}
+
+function renderCategories() {
+  document.getElementById("categoryTable").innerHTML = state.categories.map(c => {
+    const itemCount = state.items.filter(i => i.categoryId === c.id).length;
+    return `<tr><td>${escapeHtml(c.name)}</td><td>${itemCount}</td><td class="no-print"><div class="action-buttons"><button class="icon-btn edit edit-category" data-id="${c.id}" data-admin aria-label="Edit ${escapeHtml(c.name)}" title="Edit">${editIcon()}</button><button class="icon-btn delete delete-category" data-id="${c.id}" data-admin aria-label="Delete ${escapeHtml(c.name)}" title="Delete">${deleteIcon()}</button></div></td></tr>`;
+  }).join("") || `<tr><td colspan="3">No categories</td></tr>`;
+}
+
+function renderCustomers() {
+  document.getElementById("customerAccounts").innerHTML = state.customers.map(c => {
+    const itemRows = c.items.map(i =>
+      `<tr><td>${escapeHtml(i.description)}</td><td>${i.quantity}</td><td>${escapeHtml(i.unit)}</td><td>${money(i.subtotal)}</td><td>${i.interestRate}%</td><td>${money(i.total)}</td></tr>`
+    ).join("");
+    const nestedTable = c.items.length
+      ? `<table class="nested-items"><thead><tr><th>Item</th><th>Qty</th><th>Unit</th><th>Subtotal</th><th>Interest</th><th>Total</th></tr></thead><tbody>${itemRows}</tbody></table>`
+      : "No items";
+    const documents = [
+      ["Driver's License", c.documents?.driversLicense],
+      ["Land Title", c.documents?.landTitle],
+      ["National ID", c.documents?.nationalId]
+    ];
+    const documentHtml = documents.some(([, image]) => image)
+      ? `<div class="customer-documents">${documents.map(([label, image]) =>
+          image ? `<div class="customer-document"><span>${label}</span><img src="${image}" alt="${label} for ${escapeHtml(c.name)}"></div>` : ""
+        ).join("")}</div>`
+      : "";
+    const paid = c.repayments.reduce((sum, payment) => sum + payment.amount, 0);
+    const pending = Math.max(0, c.borrowed - paid);
+    const repaymentRows = c.repayments.map(payment =>
+      `<tr><td>${escapeHtml(payment.date)}</td><td>${money(payment.amount)}</td><td>${escapeHtml(payment.method)}</td><td>${escapeHtml(payment.specific)}</td></tr>`
+    ).join("");
+    const repaymentTable = c.repayments.length
+      ? `<table class="nested-items"><thead><tr><th>Date</th><th>Amount</th><th>Method</th><th>Specific / Reference</th></tr></thead><tbody>${repaymentRows}</tbody></table>`
+      : "No repayments";
+    return `<article class="customer-account" data-customer-id="${c.id}">
+      <header class="customer-account-header">
+        <div><h3>${escapeHtml(c.name)}</h3><small>Account No. ${escapeHtml(c.account)}</small></div>
+        <div class="customer-account-actions no-print">
+          <button class="icon-btn print print-customer-account" data-id="${c.id}" aria-label="Print ${escapeHtml(c.name)} account" title="Print account">${printIcon()}</button>
+          <button class="icon-btn edit edit-customer" data-id="${c.id}" data-admin aria-label="Edit ${escapeHtml(c.name)}" title="Edit">${editIcon()}</button>
+          <button class="icon-btn delete delete-customer" data-id="${c.id}" data-admin aria-label="Delete ${escapeHtml(c.name)}" title="Delete">${deleteIcon()}</button>
+        </div>
+      </header>
+      <div class="customer-account-details">
+        <div class="customer-detail"><span>Address</span><strong>${escapeHtml(c.address || "-")}</strong></div>
+        <div class="customer-detail"><span>Phone</span><strong>${escapeHtml(c.phone || "-")}</strong></div>
+        <div class="customer-detail"><span>Email</span><strong>${escapeHtml(c.email || "-")}</strong></div>
+        <div class="customer-detail"><span>Cash Borrowed</span><strong>${money(c.borrowed)}</strong></div>
+        <div class="customer-detail"><span>Credited Date</span><strong>${escapeHtml(c.creditedDate || "-")}</strong></div>
+        <div class="customer-detail"><span>Total Paid</span><strong class="balance-paid">${money(paid)}</strong></div>
+        <div class="customer-detail"><span>Pending Balance</span><strong class="${pending > 0 ? "balance-pending" : "balance-cleared"}">${money(pending)}</strong></div>
+      </div>
+      <div class="customer-account-items"><h4>Borrowed Items</h4>${nestedTable}</div>
+      <div class="repayment-history"><h4>Repayment History</h4>${repaymentTable}</div>
+      ${documentHtml}
+      <div class="signature-section"><div class="signature-line"></div><div class="signature-name">${escapeHtml(c.signature || "Customer Signature")}</div></div>
+    </article>`;
+  }).join("") || `<div class="customer-account"><div class="customer-account-header"><h3>No customer accounts</h3></div></div>`;
+  applySearch(document.getElementById("globalSearch").value);
+}
+
+function openCustomerForm(customer = null) {
+  const form = document.getElementById("customerForm");
+  form.reset();
+  document.getElementById("customerItemLines").innerHTML = "";
+  customerDocumentData = {};
+  document.getElementById("customerDocumentPreviews").innerHTML = "";
+  editingCustomerId = customer?.id || null;
+  document.getElementById("customerSubmit").textContent = customer ? "Update Customer" : "Save Customer";
+  if (customer) {
+    document.getElementById("customerName").value = customer.name;
+    document.getElementById("customerAccount").value = customer.account;
+    document.getElementById("customerAddress").value = customer.address || "";
+    document.getElementById("customerPhone").value = customer.phone || "";
+    document.getElementById("customerEmail").value = customer.email || "";
+    document.getElementById("customerBorrowed").value = customer.borrowed;
+    document.getElementById("customerCreditedDate").value = customer.creditedDate || "";
+    document.getElementById("customerSignature").value = customer.signature || "";
+    customerDocumentData = { ...(customer.documents || {}) };
+    renderCustomerDocumentPreviews();
+    customer.items.forEach(item => addCustomerItem(item));
+  }
+  if (!document.getElementById("customerItemLines").children.length) addCustomerItem();
+  form.classList.remove("hidden");
+  form.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+function closeCustomerForm() {
+  document.getElementById("customerForm").reset();
+  document.getElementById("customerItemLines").innerHTML = "";
+  document.getElementById("customerForm").classList.add("hidden");
+  customerDocumentData = {};
+  document.getElementById("customerDocumentPreviews").innerHTML = "";
+  editingCustomerId = null;
+}
+
+function openRepaymentForm(customerId = "") {
+  const form = document.getElementById("repaymentForm");
+  form.reset();
+  document.getElementById("repaymentCustomer").innerHTML = `<option value="">Select customer</option>` +
+    state.customers.map(c => `<option value="${c.id}" ${c.id === customerId ? "selected" : ""}>${escapeHtml(c.name)} (${escapeHtml(c.account)})</option>`).join("");
+  document.getElementById("repaymentDate").value = new Date().toISOString().slice(0, 10);
+  form.classList.remove("hidden");
+  form.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+function renderCustomerDocumentPreviews() {
+  const labels = { driversLicense: "Driver's License", landTitle: "Land Title", nationalId: "National ID" };
+  document.getElementById("customerDocumentPreviews").innerHTML = Object.entries(customerDocumentData).map(([key, image]) =>
+    `<div class="document-preview"><span>${labels[key]}</span><img src="${image}" alt="${labels[key]} preview"></div>`
+  ).join("");
+}
+
+async function readImageFile(input, documentKey) {
+  const file = input.files?.[0];
+  if (!file) return;
+  if (!file.type.startsWith("image/")) {
+    showToast("Please select an image file");
+    input.value = "";
+    return;
+  }
+  if (file.size > 2 * 1024 * 1024) {
+    showToast("Image must be 2 MB or smaller");
+    input.value = "";
+    return;
+  }
+  try {
+    const reader = new FileReader();
+    const dataUrl = await new Promise((resolve, reject) => {
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(file);
+    });
+    customerDocumentData[documentKey] = dataUrl;
+    renderCustomerDocumentPreviews();
+  } catch {
+    showToast("Unable to read that image");
+    input.value = "";
+  }
+}
+
+function addCustomerItem(item = null) {
+  const tr = document.createElement("tr");
+  tr.innerHTML = `<td><input class="customer-item-description" placeholder="Item description" value="${escapeHtml(item?.description || "")}" required></td>
+    <td><input class="customer-item-qty" type="number" min="0.01" step="0.01" value="${item?.quantity || 1}" required></td>
+    <td><select class="customer-item-unit" required><option value="">Unit</option><option>Sack</option><option>Kilograms</option><option>Box</option><option>Pieces</option></select></td>
+    <td><input class="customer-item-subtotal" type="number" min="0" step="0.01" value="${item?.subtotal || 0}" required></td>
+    <td><input class="customer-item-interest" type="number" min="0" step="0.01" value="${item?.interestRate || 0}" required></td>
+    <td><input class="customer-item-total" readonly value="${money(item?.total || 0)}"></td>
+    <td><button type="button" class="icon-btn delete remove-customer-item" aria-label="Remove item" title="Remove">${deleteIcon()}</button></td>`;
+  const unit = tr.querySelector(".customer-item-unit");
+  if (item?.unit) unit.value = item.unit;
+  document.getElementById("customerItemLines").appendChild(tr);
+  ["input"].forEach(event => {
+    tr.querySelector(".customer-item-subtotal").addEventListener(event, () => updateCustomerItem(tr));
+    tr.querySelector(".customer-item-interest").addEventListener(event, () => updateCustomerItem(tr));
+  });
+  tr.querySelector(".remove-customer-item").addEventListener("click", () => tr.remove());
+  updateCustomerItem(tr);
+}
+
+function updateCustomerItem(tr) {
+  const subtotal = Number(tr.querySelector(".customer-item-subtotal").value) || 0;
+  const interestRate = Number(tr.querySelector(".customer-item-interest").value) || 0;
+  tr.querySelector(".customer-item-total").value = money(subtotal * (1 + interestRate / 100));
+}
+
+function editIcon() {
+  return `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25Zm17.71-10.04a1 1 0 0 0 0-1.42l-2.5-2.5a1 1 0 0 0-1.42 0l-1.96 1.96 3.75 3.75 2.13-1.79Z"/></svg>`;
+}
+
+function deleteIcon() {
+  return `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12ZM8 9h8v10H8V9Zm7.5-5-1-1h-5l-1 1H5v2h14V4h-3.5Z"/></svg>`;
+}
+
+function printIcon() {
+  return `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9V2h12v7h2a3 3 0 0 1 3 3v6h-5v4H6v-4H1v-6a3 3 0 0 1 3-3h2Zm2-5v5h8V4H8Zm8 12H8v4h8v-4Zm3-5H5a1 1 0 0 0-1 1v4h2v-2h12v2h2v-4a1 1 0 0 0-1-1Z"/></svg>`;
+}
+
+function renderJournal(from = "", to = "") {
+  let entries = state.journal;
+  if (from) entries = entries.filter(e => e.date >= from);
+  if (to) entries = entries.filter(e => e.date <= to);
+  document.getElementById("journalTable").innerHTML = entries.map(e =>
+    `<tr><td>${escapeHtml(e.date)}</td><td>${escapeHtml(e.reference)}</td><td>${escapeHtml(e.account)}</td><td>${escapeHtml(e.description)}</td><td>${money(e.debit)}</td><td>${money(e.credit)}</td></tr>`
+  ).join("") || `<tr><td colspan="6">No journal entries</td></tr>`;
+}
+
+function renderFinancial() {
+  const sales = state.sales.reduce((sum, s) => sum + s.total, 0);
+  const cogs = state.sales.reduce((sum, s) => sum + s.lines.reduce((lineSum, l) => lineSum + l.cost * l.quantity, 0), 0);
+  const receivable = state.customers.reduce((sum, c) =>
+    sum + Math.max(0, c.borrowed - c.repayments.reduce((paid, p) => paid + p.amount, 0)), 0);
+  document.getElementById("finSales").textContent = money(sales);
+  document.getElementById("finCogs").textContent = money(cogs);
+  document.getElementById("finProfit").textContent = money(sales - cogs);
+  document.getElementById("finReceivable").textContent = money(receivable);
+  const accounts = {};
+  state.journal.forEach(e => {
+    accounts[e.account] ||= { debit: 0, credit: 0 };
+    accounts[e.account].debit += e.debit;
+    accounts[e.account].credit += e.credit;
+  });
+  document.getElementById("financialTable").innerHTML = Object.entries(accounts).map(([name, a]) =>
+    `<tr><td>${escapeHtml(name)}</td><td>${money(a.debit)}</td><td>${money(a.credit)}</td><td>${money(a.debit - a.credit)}</td></tr>`
+  ).join("") || `<tr><td colspan="4">No account data</td></tr>`;
+}
+
+function completeSale(event) {
+  event.preventDefault();
+  const rows = [...document.querySelectorAll(".pos-category-section tbody tr")];
+  const lines = [];
+  for (const tr of rows) {
+    const itemId = tr.querySelector(".pos-item").value;
+    if (!itemId) continue;
+    const item = state.items.find(i => i.id === itemId);
+    const quantity = Number(tr.querySelector(".pos-qty").value);
+    if (!item || quantity <= 0) { showToast("Select an item and enter a valid quantity"); return; }
+    if (quantity > item.quantity) { showToast(`Only ${item.quantity} ${item.unit} of ${item.description} available`); return; }
+    lines.push({ itemId: item.id, description: item.description, quantity, unit: item.unit, price: item.price, cost: item.price * .7 });
+  }
+  if (!lines.length) { showToast("Add at least one item"); return; }
+  const subtotal = lines.reduce((sum, l) => sum + l.price * l.quantity, 0);
+  const tax = Number(document.getElementById("posTax").value) || 0;
+  const discount = Number(document.getElementById("posDiscount").value) || 0;
+  const total = Math.max(0, subtotal + tax - discount);
+  const customerId = document.getElementById("posCustomer").value;
+  const customer = state.customers.find(c => c.id === customerId);
+  const payment = document.getElementById("posPayment").value;
+  const receipt = document.getElementById("posReceipt").value;
+  const date = new Date().toISOString().slice(0, 10);
+  const sale = { receipt, date, customerId: customerId || "", customerName: customer?.name || "Walk-in", payment, subtotal, tax, discount, total, lines };
+  state.sales.push(sale);
+  lines.forEach(l => {
+    const item = state.items.find(i => i.id === l.itemId);
+    item.quantity -= l.quantity;
+  });
+  if (payment === "Cash Borrowed" && customer) {
+    customer.borrowed += total;
+    if (!customer.creditedDate) customer.creditedDate = date;
+    if (!Array.isArray(customer.repayments)) customer.repayments = [];
+  }
+  const debitAccount = payment === "Cash Borrowed" ? "Accounts Receivable" : "Cash";
+  state.journal.push(
+    { date, reference: receipt, account: debitAccount, description: `Sale to ${sale.customerName}`, debit: total, credit: 0 },
+    { date, reference: receipt, account: "Sales Revenue", description: `Sale ${receipt}`, debit: 0, credit: total }
+  );
+  saveState();
+  ["Hardware", "Agricultural", "Poultry"].forEach(category => {
+    document.getElementById(`posLines${category}`).innerHTML = "";
+    addPosLine(category);
+  });
+  document.getElementById("posTax").value = "0";
+  document.getElementById("posDiscount").value = "0";
+  showReceipt(sale);
+  renderPos();
+  showToast("Sale completed");
+}
+
+function showReceipt(sale) {
+  const preview = document.getElementById("receiptPreview");
+  document.getElementById("receiptNumber").textContent = sale.receipt;
+  document.getElementById("receiptDate").textContent = sale.date;
+  document.getElementById("receiptCustomer").textContent = `Customer: ${sale.customerName}`;
+  document.getElementById("receiptLines").innerHTML = sale.lines.map(line =>
+    `<tr><td>${escapeHtml(line.description)}</td><td>${line.quantity} ${escapeHtml(line.unit)}</td><td>${money(line.price * line.quantity)}</td></tr>`
+  ).join("");
+  document.getElementById("receiptSubtotal").textContent = money(sale.subtotal);
+  document.getElementById("receiptTax").textContent = money(sale.tax);
+  document.getElementById("receiptDiscount").textContent = money(sale.discount);
+  document.getElementById("receiptTotal").textContent = money(sale.total);
+  preview.classList.remove("hidden");
+  preview.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+function printReceipt() {
+  const preview = document.getElementById("receiptPreview");
+  if (preview.classList.contains("hidden")) {
+    showToast("Complete a sale to create a receipt");
+    return;
+  }
+  document.querySelectorAll(".view").forEach(v => v.classList.remove("print-active"));
+  document.getElementById("pos").classList.add("print-active");
+  document.body.classList.add("receipt-print");
+  preview.classList.add("print-receipt-active");
+  window.print();
+  setTimeout(cleanupPrintState, 500);
+}
+
+function printView(viewId) {
+  document.querySelectorAll(".view").forEach(v => v.classList.remove("print-active"));
+  document.getElementById(viewId).classList.add("print-active");
+  window.print();
+  setTimeout(cleanupPrintState, 500);
+}
+
+function cleanupPrintState() {
+  document.querySelectorAll(".view").forEach(v => v.classList.remove("print-active"));
+  document.querySelectorAll(".customer-account").forEach(account => account.classList.remove("account-print-active"));
+  document.getElementById("receiptPreview").classList.remove("print-receipt-active");
+  document.body.classList.remove("individual-account-print", "receipt-print");
+}
+
+function printCustomerAccount(customerId) {
+  document.querySelectorAll(".view").forEach(v => v.classList.remove("print-active"));
+  document.querySelectorAll(".customer-account").forEach(account => account.classList.remove("account-print-active"));
+  const account = document.querySelector(`.customer-account[data-customer-id="${customerId}"]`);
+  if (!account) return;
+  document.getElementById("customers").classList.add("print-active");
+  account.classList.add("account-print-active");
+  document.body.classList.add("individual-account-print");
+  window.print();
+  setTimeout(() => {
+    cleanupPrintState();
+  }, 500);
+}
+
+window.addEventListener("afterprint", cleanupPrintState);
+
+function loadUsers() {
+  try {
+    const users = JSON.parse(localStorage.getItem(USERS_KEY));
+    if (Array.isArray(users)) {
+      return users.map(user => ({
+        ...user,
+        status: user.status || (user.role === "admin" ? "accepted" : "accepted")
+      }));
+    }
+  } catch {
+    // Fall through to the default admin account.
+  }
+  return [];
+}
+
+function saveUsers(users) {
+  localStorage.setItem(USERS_KEY, JSON.stringify(users));
+}
+
+async function hashPassword(password) {
+  try {
+    const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(password));
+    return [...new Uint8Array(bytes)].map(byte => byte.toString(16).padStart(2, "0")).join("");
+  } catch {
+    return btoa(password);
+  }
+}
+
+async function initializeAuth() {
+  let users = loadUsers();
+  if (!users.some(user => user.role === "admin")) {
+    users.push({ username: "admin", name: "Administrator", role: "admin", status: "accepted", passwordHash: await hashPassword("admin123") });
+    saveUsers(users);
+  }
+  try {
+    currentUser = JSON.parse(sessionStorage.getItem(SESSION_KEY));
+  } catch {
+    currentUser = null;
+  }
+  if (currentUser) setAuthenticatedUser(currentUser);
+  else document.getElementById("authScreen").classList.remove("hidden");
+}
+
+function setAuthenticatedUser(user) {
+  currentUser = user;
+  sessionStorage.setItem(SESSION_KEY, JSON.stringify(user));
+  document.getElementById("authScreen").classList.add("hidden");
+  document.body.classList.toggle("member", user.role === "member");
+  document.body.classList.toggle("admin", user.role === "admin");
+  document.getElementById("currentUserName").textContent = user.name;
+  document.getElementById("currentUserRole").textContent = user.role;
+  navigate(activeView);
+}
+
+function renderMembers() {
+  const members = loadUsers().filter(user => user.role === "member");
+  document.getElementById("memberTable").innerHTML = members.map(user => `
+    <tr>
+      <td>${escapeHtml(user.name)}</td>
+      <td>${escapeHtml(user.username)}</td>
+      <td><span class="member-status ${escapeHtml(user.status)}">${escapeHtml(user.status)}</span></td>
+      <td>
+        <div class="member-actions">
+          <button class="icon-btn edit edit-member" data-username="${escapeHtml(user.username)}" aria-label="Edit ${escapeHtml(user.name)}" title="Edit">${editIcon()}</button>
+          <button class="member-action accept set-member-status" data-username="${escapeHtml(user.username)}" data-status="accepted">Accept</button>
+          <button class="member-action pending set-member-status" data-username="${escapeHtml(user.username)}" data-status="pending">Pending</button>
+          <button class="member-action suspend set-member-status" data-username="${escapeHtml(user.username)}" data-status="suspended">Suspend</button>
+          <button class="icon-btn delete delete-member" data-username="${escapeHtml(user.username)}" aria-label="Delete ${escapeHtml(user.name)} application" title="Delete application">${deleteIcon()}</button>
+        </div>
+      </td>
+    </tr>
+  `).join("") || `<tr><td colspan="4">No member applications</td></tr>`;
+}
+
+function openMemberEdit(username) {
+  const user = loadUsers().find(item => item.username === username && item.role === "member");
+  if (!user) return;
+  editingMemberUsername = username;
+  document.getElementById("memberEditName").value = user.name;
+  document.getElementById("memberEditUsername").value = user.username;
+  document.getElementById("memberEditPassword").value = "";
+  document.getElementById("memberEditForm").classList.remove("hidden");
+}
+
+function closeMemberEdit() {
+  editingMemberUsername = null;
+  document.getElementById("memberEditForm").reset();
+  document.getElementById("memberEditForm").classList.add("hidden");
+}
+
+function showAuthTab(tabName) {
+  document.querySelectorAll(".auth-tab").forEach(tab => tab.classList.toggle("active", tab.dataset.authTab === tabName));
+  document.getElementById("loginForm").classList.toggle("hidden", tabName !== "login");
+  document.getElementById("signupForm").classList.toggle("hidden", tabName !== "signup");
+  document.getElementById("authError").textContent = "";
+}
+
+function applyTheme() {
+  const dark = localStorage.getItem(THEME_KEY) === "dark";
+  document.body.classList.toggle("dark", dark);
+  document.getElementById("darkModeToggle").setAttribute("aria-pressed", String(dark));
+}
+
+document.querySelectorAll(".nav-btn").forEach(btn => btn.addEventListener("click", () => navigate(btn.dataset.view)));
+document.querySelectorAll(".auth-tab").forEach(tab => tab.addEventListener("click", () => showAuthTab(tab.dataset.authTab)));
+document.getElementById("globalSearch").addEventListener("input", e => applySearch(e.target.value));
+document.getElementById("exportCode").addEventListener("click", async () => {
+  const status = document.getElementById("codeBackupStatus");
+  status.textContent = "Exporting code...";
+  try {
+    const response = await fetch("/api/export");
+    const backup = await response.json();
+    if (!response.ok) throw new Error(backup.error || "Export failed.");
+    const blob = new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `himaya-code-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    link.style.display = "none";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    status.textContent = "All code files exported.";
+  } catch (error) {
+    status.textContent = error.message || "Unable to export code.";
+  }
+});
+document.getElementById("importCodeFile").addEventListener("change", async e => {
+  const file = e.target.files?.[0];
+  const status = document.getElementById("codeBackupStatus");
+  if (!file) return;
+  status.textContent = "Importing code...";
+  try {
+    const backupText = await file.text();
+    const response = await fetch("/api/import", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: backupText
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || "Import failed.");
+    status.textContent = result.message;
+  } catch (error) {
+    status.textContent = error.message || "Unable to import code.";
+  } finally {
+    e.target.value = "";
+  }
+});
+document.getElementById("darkModeToggle").addEventListener("click", () => {
+  const dark = !document.body.classList.contains("dark");
+  document.body.classList.toggle("dark", dark);
+  localStorage.setItem(THEME_KEY, dark ? "dark" : "light");
+});
+document.getElementById("logoutButton").addEventListener("click", () => {
+  sessionStorage.removeItem(SESSION_KEY);
+  currentUser = null;
+  document.body.classList.remove("member", "admin");
+  document.getElementById("authScreen").classList.remove("hidden");
+  showAuthTab("login");
+});
+
+document.getElementById("loginForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const role = document.getElementById("loginRole").value;
+  const username = document.getElementById("loginUsername").value.trim().toLowerCase();
+  const passwordHash = await hashPassword(document.getElementById("loginPassword").value);
+  const user = loadUsers().find(u => u.username === username && u.role === role && u.passwordHash === passwordHash);
+  if (!user) {
+    document.getElementById("authError").textContent = "Invalid username, password, or account type.";
+    return;
+  }
+  if (user.role === "member" && user.status !== "accepted") {
+    document.getElementById("authError").textContent = user.status === "suspended"
+      ? "This member account is suspended."
+      : "This member application is still pending.";
+    return;
+  }
+  setAuthenticatedUser({ name: user.name, username: user.username, role: user.role });
+  e.target.reset();
+});
+
+document.getElementById("signupForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const name = document.getElementById("signupName").value.trim();
+  const username = document.getElementById("signupUsername").value.trim().toLowerCase();
+  const password = document.getElementById("signupPassword").value;
+  const confirm = document.getElementById("signupConfirm").value;
+  if (password !== confirm) {
+    document.getElementById("authError").textContent = "Passwords do not match.";
+    return;
+  }
+  const users = loadUsers();
+  if (users.some(u => u.username === username)) {
+    document.getElementById("authError").textContent = "That username is already registered.";
+    return;
+  }
+  users.push({ username, name, role: "member", status: "pending", passwordHash: await hashPassword(password) });
+  saveUsers(users);
+  e.target.reset();
+  showAuthTab("login");
+  document.getElementById("authError").textContent = "Member application submitted. Wait for admin approval.";
+});
+
+document.getElementById("memberTable").addEventListener("click", async e => {
+  const editButton = e.target.closest(".edit-member");
+  const statusButton = e.target.closest(".set-member-status");
+  const deleteButton = e.target.closest(".delete-member");
+  if (editButton) openMemberEdit(editButton.dataset.username);
+  if (statusButton) {
+    const users = loadUsers();
+    const user = users.find(item => item.username === statusButton.dataset.username && item.role === "member");
+    if (!user) return;
+    user.status = statusButton.dataset.status;
+    saveUsers(users);
+    renderMembers();
+    showToast(`Member set to ${user.status}`);
+  }
+  if (deleteButton && confirm("Delete this member application?")) {
+    const users = loadUsers().filter(item => item.username !== deleteButton.dataset.username || item.role !== "member");
+    saveUsers(users);
+    renderMembers();
+    showToast("Member application deleted");
+  }
+});
+
+document.getElementById("cancelMemberEdit").addEventListener("click", closeMemberEdit);
+document.getElementById("memberEditForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const users = loadUsers();
+  const user = users.find(item => item.username === editingMemberUsername && item.role === "member");
+  const newUsername = document.getElementById("memberEditUsername").value.trim().toLowerCase();
+  if (!user) return;
+  if (users.some(item => item.username === newUsername && item.username !== editingMemberUsername)) {
+    showToast("That username already exists");
+    return;
+  }
+  user.name = document.getElementById("memberEditName").value.trim();
+  user.username = newUsername;
+  const password = document.getElementById("memberEditPassword").value;
+  if (password) user.passwordHash = await hashPassword(password);
+  saveUsers(users);
+  if (currentUser?.username === editingMemberUsername) {
+    currentUser.name = user.name;
+    currentUser.username = user.username;
+    sessionStorage.setItem(SESSION_KEY, JSON.stringify(currentUser));
+    document.getElementById("currentUserName").textContent = user.name;
+  }
+  closeMemberEdit();
+  renderMembers();
+  showToast("Member details updated");
+});
+document.querySelectorAll(".add-pos-line").forEach(button =>
+  button.addEventListener("click", () => addPosLine(button.dataset.category))
+);
+document.getElementById("posTax").addEventListener("input", updatePosTotal);
+document.getElementById("posDiscount").addEventListener("input", updatePosTotal);
+document.getElementById("printReceipt").addEventListener("click", printReceipt);
+document.getElementById("posForm").addEventListener("submit", completeSale);
+document.getElementById("showItemForm").addEventListener("click", () => document.getElementById("itemForm").classList.toggle("hidden"));
+document.getElementById("showCategoryForm").addEventListener("click", () => {
+  editingCategoryId = null;
+  document.getElementById("categoryForm").reset();
+  document.getElementById("categorySubmit").textContent = "Save Category";
+  document.getElementById("categoryForm").classList.remove("hidden");
+});
+document.getElementById("cancelCategoryEdit").addEventListener("click", () => {
+  editingCategoryId = null;
+  document.getElementById("categoryForm").reset();
+  document.getElementById("categoryForm").classList.add("hidden");
+});
+document.getElementById("lowStockNotification").addEventListener("click", () =>
+  document.getElementById("lowStockDropdown").classList.toggle("hidden")
+);
+document.getElementById("showCustomerForm").addEventListener("click", () => openCustomerForm());
+document.getElementById("showRepaymentForm").addEventListener("click", () => openRepaymentForm());
+document.getElementById("closeRepaymentForm").addEventListener("click", () => document.getElementById("repaymentForm").classList.add("hidden"));
+document.getElementById("addCustomerItem").addEventListener("click", () => addCustomerItem());
+document.getElementById("cancelCustomerEdit").addEventListener("click", closeCustomerForm);
+document.getElementById("customerSupportDocument").addEventListener("change", e => {
+  const documentKey = document.getElementById("customerDocumentType").value;
+  if (!documentKey) {
+    showToast("Select a support document type first");
+    e.target.value = "";
+    return;
+  }
+  readImageFile(e.target, documentKey);
+});
+
+document.getElementById("categoryForm").addEventListener("submit", e => {
+  e.preventDefault();
+  const name = document.getElementById("categoryName").value.trim();
+  if (!name) return;
+  if (state.categories.some(c => c.name.toLowerCase() === name.toLowerCase() && c.id !== editingCategoryId)) {
+    showToast("That category already exists");
+    return;
+  }
+  if (editingCategoryId) {
+    const category = state.categories.find(c => c.id === editingCategoryId);
+    if (category) category.name = name;
+  } else {
+    state.categories.push({ id: uid("CAT"), name });
+  }
+  saveState();
+  editingCategoryId = null;
+  e.target.reset();
+  e.target.classList.add("hidden");
+  renderInventory();
+  showToast("Category saved");
+});
+
+document.getElementById("itemForm").addEventListener("submit", e => {
+  e.preventDefault();
+  state.items.push({
+    id: uid("I"), description: document.getElementById("itemDescription").value.trim(),
+    categoryId: document.getElementById("itemCategory").value,
+    image: itemImageData,
+    unit: document.getElementById("itemUnit").value, quantity: Number(document.getElementById("itemQty").value),
+    price: Number(document.getElementById("itemPrice").value), reorder: Number(document.getElementById("itemReorder").value)
+  });
+
+  saveState();
+  itemImageData = "";
+  e.target.reset();
+  e.target.classList.add("hidden");
+  renderInventory();
+  showToast("Inventory item saved");
+});
+
+document.getElementById("itemImage").addEventListener("change", async e => {
+  const file = e.target.files?.[0];
+  if (!file) {
+    itemImageData = "";
+    return;
+  }
+  if (!file.type.startsWith("image/")) {
+    showToast("Please select an image file");
+    e.target.value = "";
+    itemImageData = "";
+    return;
+  }
+  if (file.size > 2 * 1024 * 1024) {
+    showToast("Product image must be 2 MB or smaller");
+    e.target.value = "";
+    itemImageData = "";
+    return;
+  }
+  const reader = new FileReader();
+  itemImageData = await new Promise(resolve => {
+    reader.onload = () => resolve(reader.result);
+    reader.readAsDataURL(file);
+  });
+});
+
+document.getElementById("customerForm").addEventListener("submit", e => {
+  e.preventDefault();
+  const items = [...document.querySelectorAll("#customerItemLines tr")].map(tr => {
+    const subtotal = Number(tr.querySelector(".customer-item-subtotal").value) || 0;
+    const interestRate = Number(tr.querySelector(".customer-item-interest").value) || 0;
+    return {
+      description: tr.querySelector(".customer-item-description").value.trim(),
+      quantity: Number(tr.querySelector(".customer-item-qty").value) || 0,
+      unit: tr.querySelector(".customer-item-unit").value,
+      subtotal,
+      interestRate,
+      total: subtotal * (1 + interestRate / 100)
+    };
+  }).filter(i => i.description || i.unit || i.subtotal || i.interestRate);
+  if (items.some(i => !i.description || !i.unit || i.quantity <= 0)) {
+    showToast("Complete every borrowed item line");
+    return;
+  }
+  const customerData = {
+    name: document.getElementById("customerName").value.trim(),
+    account: document.getElementById("customerAccount").value.trim(),
+    address: document.getElementById("customerAddress").value.trim(),
+    phone: document.getElementById("customerPhone").value.trim(),
+    email: document.getElementById("customerEmail").value.trim(),
+    borrowed: Number(document.getElementById("customerBorrowed").value) || 0,
+    creditedDate: document.getElementById("customerCreditedDate").value,
+    signature: document.getElementById("customerSignature").value.trim(),
+    documents: { ...customerDocumentData },
+    repayments: editingCustomerId
+      ? state.customers.find(c => c.id === editingCustomerId)?.repayments || []
+      : [],
+    items
+  };
+  if (editingCustomerId) {
+    const index = state.customers.findIndex(c => c.id === editingCustomerId);
+    if (index >= 0) state.customers[index] = { ...state.customers[index], ...customerData };
+  } else {
+    state.customers.push({ id: uid("C"), ...customerData });
+  }
+  const wasEditing = Boolean(editingCustomerId);
+  saveState();
+  closeCustomerForm();
+  renderCustomers();
+  showToast(wasEditing ? "Customer updated" : "Customer saved");
+});
+
+document.getElementById("repaymentForm").addEventListener("submit", e => {
+  e.preventDefault();
+  const customerId = document.getElementById("repaymentCustomer").value;
+  const customer = state.customers.find(c => c.id === customerId);
+  const amount = Number(document.getElementById("repaymentAmount").value);
+  if (!customer) {
+    showToast("Select a customer");
+    return;
+  }
+  const paid = customer.repayments.reduce((sum, payment) => sum + payment.amount, 0);
+  const pending = Math.max(0, customer.borrowed - paid);
+  if (amount > pending) {
+    showToast(`Repayment cannot exceed pending balance of ${money(pending)}`);
+    return;
+  }
+  customer.repayments.push({
+    id: uid("P"),
+    date: document.getElementById("repaymentDate").value,
+    amount,
+    method: document.getElementById("repaymentMethod").value,
+    specific: document.getElementById("repaymentSpecific").value.trim()
+  });
+  const paymentMethod = document.getElementById("repaymentMethod").value;
+  state.journal.push(
+    { date: document.getElementById("repaymentDate").value, reference: `RP-${customer.account}`, account: "Accounts Receivable", description: `Repayment from ${customer.name}`, debit: 0, credit: amount },
+    { date: document.getElementById("repaymentDate").value, reference: `RP-${customer.account}`, account: paymentMethod, description: `${paymentMethod} repayment from ${customer.name}`, debit: amount, credit: 0 }
+  );
+  saveState();
+  e.target.reset();
+  e.target.classList.add("hidden");
+  renderCustomers();
+  renderFinancial();
+  showToast("Repayment recorded");
+});
+
+document.getElementById("inventoryTable").addEventListener("click", e => {
+  const deleteButton = e.target.closest(".delete-item");
+  if (!deleteButton) return;
+  state.items = state.items.filter(i => i.id !== deleteButton.dataset.id);
+  saveState(); renderInventory(); showToast("Item deleted");
+});
+
+document.getElementById("categoryTable").addEventListener("click", e => {
+  const editButton = e.target.closest(".edit-category");
+  const deleteButton = e.target.closest(".delete-category");
+  if (editButton) {
+    const category = state.categories.find(c => c.id === editButton.dataset.id);
+    if (!category) return;
+    editingCategoryId = category.id;
+    document.getElementById("categoryName").value = category.name;
+    document.getElementById("categorySubmit").textContent = "Update Category";
+    document.getElementById("categoryForm").classList.remove("hidden");
+  }
+  if (deleteButton && confirm("Delete this category? Items will become Uncategorized.")) {
+    state.categories = state.categories.filter(c => c.id !== deleteButton.dataset.id);
+    state.items.forEach(item => {
+      if (item.categoryId === deleteButton.dataset.id) item.categoryId = "";
+    });
+    saveState();
+    renderInventory();
+    showToast("Category deleted");
+  }
+});
+document.getElementById("customerAccounts").addEventListener("click", e => {
+  const editButton = e.target.closest(".edit-customer");
+  const deleteButton = e.target.closest(".delete-customer");
+  const printButton = e.target.closest(".print-customer-account");
+  if (printButton) printCustomerAccount(printButton.dataset.id);
+  if (editButton) {
+    const customer = state.customers.find(c => c.id === editButton.dataset.id);
+    if (customer) openCustomerForm(customer);
+  }
+  if (deleteButton && confirm("Delete this customer?")) {
+    state.customers = state.customers.filter(c => c.id !== deleteButton.dataset.id);
+    saveState();
+    renderCustomers();
+    showToast("Customer deleted");
+  }
+});
+
+document.getElementById("filterJournal").addEventListener("click", () =>
+  renderJournal(document.getElementById("journalFrom").value, document.getElementById("journalTo").value)
+);
+document.getElementById("resetData").addEventListener("click", () => {
+  if (!confirm("Reset all data to demo data?")) return;
+  state = structuredClone(demoData); saveState(); navigate("dashboard"); showToast("Demo data restored");
+});
+
+document.getElementById("printPos").addEventListener("click", () => printView("pos"));
+document.getElementById("printDashboard").addEventListener("click", () => printView("dashboard"));
+document.getElementById("printInventory").addEventListener("click", () => printView("inventory"));
+document.getElementById("printCustomers").addEventListener("click", () => printView("customers"));
+document.getElementById("printJournal").addEventListener("click", () => printView("journal"));
+document.getElementById("printFinancial").addEventListener("click", () => printView("financial"));
+
+document.getElementById("today").textContent = new Intl.DateTimeFormat("en-PH", { dateStyle: "long" }).format(new Date());
+applyTheme();
+initializeAuth();
+navigate("dashboard");

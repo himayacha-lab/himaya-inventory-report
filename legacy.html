@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Himaya Inventory & POS</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="authScreen" class="auth-screen">
+    <div class="auth-card">
+      <div class="auth-brand"><div class="brand-mark">H</div><div><strong>HIMAYA</strong><span>Inventory & POS</span></div></div>
+      <div class="auth-tabs">
+        <button class="auth-tab active" data-auth-tab="login">Log In</button>
+        <button class="auth-tab" data-auth-tab="signup">Member Sign Up</button>
+      </div>
+      <form id="loginForm" class="auth-form">
+        <h2>Welcome back</h2>
+        <p>Sign in to continue to the system.</p>
+        <label>Account Type<select id="loginRole" required><option value="member">Member</option><option value="admin">Admin</option></select></label>
+        <label>Username<input id="loginUsername" autocomplete="username" required></label>
+        <label>Password<input id="loginPassword" type="password" autocomplete="current-password" required></label>
+        <button class="btn primary auth-submit" type="submit">Log In</button>
+        <small class="auth-help">Admin demo: <strong>admin</strong> / <strong>admin123</strong></small>
+      </form>
+      <form id="signupForm" class="auth-form hidden">
+        <h2>Create member account</h2>
+        <p>Register for member access.</p>
+        <label>Full Name<input id="signupName" autocomplete="name" required></label>
+        <label>Username<input id="signupUsername" autocomplete="username" required></label>
+        <label>Password<input id="signupPassword" type="password" minlength="6" autocomplete="new-password" required></label>
+        <label>Confirm Password<input id="signupConfirm" type="password" minlength="6" autocomplete="new-password" required></label>
+        <button class="btn primary auth-submit" type="submit">Sign Up</button>
+      </form>
+      <div id="authError" class="auth-error" role="alert"></div>
+    </div>
+  </div>
+
+  <div class="app-shell">
+    <aside class="sidebar no-print">
+      <div class="brand">
+        <div class="brand-mark">H</div>
+        <div>
+          <strong>HIMAYA</strong>
+          <span>Inventory & POS</span>
+        </div>
+      </div>
+      <nav>
+        <button class="nav-btn active" data-view="dashboard">Dashboard</button>
+        <button class="nav-btn" data-view="pos">Point of Sale</button>
+        <button class="nav-btn" data-view="inventory">Inventory</button>
+        <button class="nav-btn" data-view="customers">Customer Balances</button>
+        <button class="nav-btn" data-view="journal">Journal Report</button>
+        <button class="nav-btn" data-view="financial">Financial Report</button>
+        <button class="nav-btn" data-view="members" data-admin>Member Management</button>
+        <button class="nav-btn" data-view="codebackup" data-admin>Code Backup</button>
+      </nav>
+      <button class="reset-btn" id="resetData" data-admin>Reset Demo Data</button>
+    </aside>
+
+    <main>
+      <header class="topbar no-print">
+        <div>
+          <p class="eyebrow">Himaya Business System</p>
+          <h1 id="pageTitle">Dashboard</h1>
+        </div>
+        <div class="topbar-actions">
+          <div class="today" id="today"></div>
+          <div class="search-box">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 2a8 8 0 1 0 4.9 14.32l5.39 5.39 1.42-1.42-5.39-5.39A8 8 0 0 0 10 2Zm0 2a6 6 0 1 1 0 12 6 6 0 0 1 0-12Z"/></svg>
+            <input id="globalSearch" placeholder="Search this category..." aria-label="Search this category">
+          </div>
+          <div class="notification-wrap">
+            <button class="icon-action" id="lowStockNotification" aria-label="Low stock alerts" title="Low stock alerts"><svg viewBox="0 0 24 24"><path d="M12 22a2.5 2.5 0 0 0 2.45-2h-4.9A2.5 2.5 0 0 0 12 22Zm7-6v-5a7 7 0 0 0-5-6.71V3a2 2 0 0 0-4 0v1.29A7 7 0 0 0 5 11v5l-2 2v1h18v-1l-2-2Z"/></svg><span id="lowStockBadge" class="notification-badge">0</span></button>
+            <div id="lowStockDropdown" class="notification-dropdown hidden"></div>
+          </div>
+          <button class="icon-action" id="darkModeToggle" aria-label="Toggle dark mode" title="Dark mode"><svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 9 9c0-.46-.04-.92-.1-1.36A7 7 0 0 1 12 3Z"/></svg></button>
+          <div class="user-chip"><strong id="currentUserName">User</strong><span id="currentUserRole">Member</span></div>
+          <button class="icon-action" id="logoutButton" aria-label="Log out" title="Log out"><svg viewBox="0 0 24 24"><path d="M10 17v-3h7v-4h-7V7l-5 5 5 5Zm4-15h4a3 3 0 0 1 3 3v14a3 3 0 0 1-3 3h-4v-2h4a1 1 0 0 0 1-1V5a1 1 0 0 0-1-1h-4V2Z"/></svg></button>
+        </div>
+      </header>
+
+      <section id="dashboard" class="view active">
+        <div class="stats-grid">
+          <article class="stat-card"><span>Inventory Value</span><strong id="dashInventoryValue">?0.00</strong></article>
+          <article class="stat-card"><span>Today's Sales</span><strong id="dashSales">?0.00</strong></article>
+          <article class="stat-card"><span>Customer Balances</span><strong id="dashBalances">?0.00</strong></article>
+          <article class="stat-card"><span>Low Stock Items</span><strong id="dashLowStock">0</strong></article>
+        </div>
+        <div class="grid-two">
+          <article class="panel">
+            <div class="panel-header"><div><p class="eyebrow">Quick overview</p><h2>Recent Sales</h2></div><button class="btn secondary no-print icon-btn-text" id="printDashboard"><svg viewBox="0 0 24 24"><path d="M6 9V2h12v7h2a3 3 0 0 1 3 3v6h-5v4H6v-4H1v-6a3 3 0 0 1 3-3h2Zm2-5v5h8V4H8Zm8 12H8v4h8v-4Zm3-5H5a1 1 0 0 0-1 1v4h2v-2h12v2h2v-4a1 1 0 0 0-1-1Z"/></svg>Print Dashboard</button></div>
+            <div class="table-wrap"><table><thead><tr><th>Receipt</th><th>Customer</th><th>Total</th><th>Payment</th></tr></thead><tbody id="recentSales"></tbody></table></div>
+          </article>
+          <article class="panel">
+            <div class="panel-header"><div><p class="eyebrow">Attention needed</p><h2>Low Stock</h2></div></div>
+            <div id="lowStockList" class="compact-list"></div>
+          </article>
+        </div>
+      </section>
+
+      <section id="pos" class="view print-section">
+        <div class="panel">
+          <div class="panel-header">
+            <div><p class="eyebrow">Create transaction</p><h2>Point of Sale</h2></div>
+            <button class="btn secondary no-print icon-btn-text" id="printPos"><svg viewBox="0 0 24 24"><path d="M6 9V2h12v7h2a3 3 0 0 1 3 3v6h-5v4H6v-4H1v-6a3 3 0 0 1 3-3h2Zm2-5v5h8V4H8Zm8 12H8v4h8v-4Zm3-5H5a1 1 0 0 0-1 1v4h2v-2h12v2h2v-4a1 1 0 0 0-1-1Z"/></svg>Print POS</button>
+          </div>
+          <form id="posForm">
+            <div class="form-grid three">
+              <label>Customer<select id="posCustomer"></select></label>
+              <label>Payment Type<select id="posPayment"><option value="Cash">Cash</option><option value="Cash Borrowed">Cash Borrowed</option></select></label>
+              <label>Receipt Number<input id="posReceipt" readonly></label>
+            </div>
+            <div class="pos-category-sections">
+              <div class="pos-category-section" data-pos-category="Hardware">
+                <div class="section-title"><h3>Hardware</h3><button type="button" class="btn secondary no-print add-pos-line" data-category="Hardware" data-admin>+ Add Item</button></div>
+                <div class="table-wrap"><table><thead><tr><th>Image</th><th>Item Description</th><th>Quantity</th><th>Unit</th><th>Price</th><th>Amount</th><th class="no-print"></th></tr></thead><tbody id="posLinesHardware"></tbody></table></div>
+              </div>
+              <div class="pos-category-section" data-pos-category="Agricultural">
+                <div class="section-title"><h3>Agricultural</h3><button type="button" class="btn secondary no-print add-pos-line" data-category="Agricultural" data-admin>+ Add Item</button></div>
+                <div class="table-wrap"><table><thead><tr><th>Image</th><th>Item Description</th><th>Quantity</th><th>Unit</th><th>Price</th><th>Amount</th><th class="no-print"></th></tr></thead><tbody id="posLinesAgricultural"></tbody></table></div>
+              </div>
+              <div class="pos-category-section" data-pos-category="Poultry">
+                <div class="section-title"><h3>Poultry</h3><button type="button" class="btn secondary no-print add-pos-line" data-category="Poultry" data-admin>+ Add Item</button></div>
+                <div class="table-wrap"><table><thead><tr><th>Image</th><th>Item Description</th><th>Quantity</th><th>Unit</th><th>Price</th><th>Amount</th><th class="no-print"></th></tr></thead><tbody id="posLinesPoultry"></tbody></table></div>
+              </div>
+            </div>
+            <div class="pos-summary">
+              <div class="receipt-calculation">
+                <label>Subtotal<strong id="posSubtotal">?0.00</strong></label>
+                <label>Tax Amount<input id="posTax" type="number" min="0" step="0.01" value="0"></label>
+                <label>Discount Amount<input id="posDiscount" type="number" min="0" step="0.01" value="0"></label>
+                <div class="total-box"><span>Total</span><strong id="posTotal">?0.00</strong></div>
+              </div>
+              <button type="submit" class="btn primary no-print" data-admin>Complete Sale</button>
+            </div>
+          </form>
+          <div id="receiptPreview" class="receipt-preview hidden">
+            <div class="receipt-heading"><strong>HIMAYA INVENTORY & POS</strong><span>Sales Receipt</span></div>
+            <div class="receipt-meta"><span id="receiptNumber"></span><span id="receiptDate"></span></div>
+            <div id="receiptCustomer" class="receipt-customer"></div>
+            <table><thead><tr><th>Item</th><th>Qty</th><th>Amount</th></tr></thead><tbody id="receiptLines"></tbody></table>
+            <div class="receipt-totals"><div><span>Subtotal</span><strong id="receiptSubtotal">?0.00</strong></div><div><span>Tax</span><strong id="receiptTax">?0.00</strong></div><div><span>Discount</span><strong id="receiptDiscount">?0.00</strong></div><div class="receipt-grand-total"><span>Total</span><strong id="receiptTotal">?0.00</strong></div></div>
+            <div class="receipt-signature"><div class="signature-line"></div><span>Customer Signature</span></div>
+            <button type="button" class="btn primary no-print" id="printReceipt">Print Receipt</button>
+          </div>
+        </div>
+      </section>
+
+      <section id="inventory" class="view print-section">
+        <div class="panel">
+          <div class="panel-header">
+            <div><p class="eyebrow">Stock control</p><h2>Inventory</h2></div>
+            <div class="actions no-print"><button class="btn secondary icon-btn-text" id="printInventory"><svg viewBox="0 0 24 24"><path d="M6 9V2h12v7h2a3 3 0 0 1 3 3v6h-5v4H6v-4H1v-6a3 3 0 0 1 3-3h2Zm2-5v5h8V4H8Zm8 12H8v4h8v-4Zm3-5H5a1 1 0 0 0-1 1v4h2v-2h12v2h2v-4a1 1 0 0 0-1-1Z"/></svg>Print Inventory</button><button class="btn primary" id="showItemForm" data-admin>+ Add Item</button></div>
+          </div>
+          <form id="itemForm" class="inline-form hidden" data-admin>
+            <input id="itemDescription" placeholder="Item description" required>
+            <select id="itemCategory" required></select>
+            <label>Product Image<input id="itemImage" type="file" accept="image/*"></label>
+            <select id="itemUnit" required><option value="">Select unit</option><option>Sack</option><option>Kilograms</option><option>Box</option><option>Gallon</option><option>Pieces</option></select>
+            <input id="itemQty" type="number" min="0" step="0.01" placeholder="Quantity" required>
+            <input id="itemPrice" type="number" min="0" step="0.01" placeholder="Price" required>
+            <input id="itemReorder" type="number" min="0" step="0.01" placeholder="Reorder level" required>
+            <button class="btn primary" type="submit">Save Item</button>
+          </form>
+          <div class="category-manager">
+            <div class="section-title"><h3>Manage Categories</h3><button type="button" class="btn secondary no-print" id="showCategoryForm" data-admin>+ Add Category</button></div>
+            <form id="categoryForm" class="category-form hidden" data-admin>
+              <input id="categoryName" placeholder="Category name" required>
+              <button type="submit" class="btn primary" id="categorySubmit">Save Category</button>
+              <button type="button" class="btn secondary" id="cancelCategoryEdit">Cancel</button>
+            </form>
+            <div class="table-wrap"><table><thead><tr><th>Category</th><th>Items</th><th class="no-print">Actions</th></tr></thead><tbody id="categoryTable"></tbody></table></div>
+          </div>
+          <div class="table-wrap"><table><thead><tr><th>Image</th><th>Item Description</th><th>Category</th><th>Quantity</th><th>Unit</th><th>Price</th><th>Stock Value</th><th>Status</th><th class="no-print">Action</th></tr></thead><tbody id="inventoryTable"></tbody></table></div>
+        </div>
+      </section>
+
+      <section id="customers" class="view print-section">
+        <div class="panel">
+          <div class="panel-header">
+            <div><p class="eyebrow">Credit accounts</p><h2>Customer Balances</h2></div>
+            <div class="actions no-print"><button class="btn secondary icon-btn-text" id="printCustomers"><svg viewBox="0 0 24 24"><path d="M6 9V2h12v7h2a3 3 0 0 1 3 3v6h-5v4H6v-4H1v-6a3 3 0 0 1 3-3h2Zm2-5v5h8V4H8Zm8 12H8v4h8v-4Zm3-5H5a1 1 0 0 0-1 1v4h2v-2h12v2h2v-4a1 1 0 0 0-1-1Z"/></svg>Print Balances</button><button class="btn primary" id="showCustomerForm" data-admin>+ Add Customer</button></div>
+          </div>
+          <form id="customerForm" class="customer-form hidden" data-admin>
+            <div class="customer-fields">
+              <input id="customerName" placeholder="Customer name" required>
+              <input id="customerAccount" placeholder="Account number" required>
+              <input id="customerAddress" placeholder="Address">
+              <input id="customerPhone" placeholder="Phone number" required>
+              <input id="customerEmail" type="email" placeholder="Email (optional)">
+              <input id="customerBorrowed" type="number" min="0" step="0.01" placeholder="Cash borrowed (optional)">
+              <label>Credited Date<input id="customerCreditedDate" type="date" required></label>
+              <input id="customerSignature" placeholder="Signature name (optional)">
+            </div>
+            <div class="document-upload-grid">
+              <label>Support Document<select id="customerDocumentType"><option value="">Select document type (optional)</option><option value="driversLicense">Driver's License</option><option value="landTitle">Land Title</option><option value="nationalId">National ID</option></select></label>
+              <label>Document Image<input id="customerSupportDocument" type="file" accept="image/*"></label>
+            </div>
+            <div id="customerDocumentPreviews" class="document-previews"></div>
+            <div class="customer-items">
+              <div class="section-title"><h3>Borrowed Items</h3><button type="button" class="btn secondary no-print" id="addCustomerItem">+ Add Item</button></div>
+              <div class="table-wrap">
+                <table>
+                  <thead><tr><th>Item Description</th><th>Quantity</th><th>Unit</th><th>Subtotal</th><th>Interest Rate (%)</th><th>Total Amount</th><th></th></tr></thead>
+                  <tbody id="customerItemLines"></tbody>
+                </table>
+              </div>
+            </div>
+            <div class="form-actions"><button type="button" class="btn secondary" id="cancelCustomerEdit">Cancel</button><button class="btn primary" type="submit" id="customerSubmit">Save Customer</button></div>
+          </form>
+          <form id="repaymentForm" class="repayment-form hidden" data-admin>
+            <div class="section-title"><h3>Add Repayment</h3><button type="button" class="icon-btn delete" id="closeRepaymentForm" aria-label="Close repayment form">�</button></div>
+            <div class="customer-fields">
+              <label>Customer<select id="repaymentCustomer" required></select></label>
+              <label>Repayment Date<input id="repaymentDate" type="date" required></label>
+              <label>Amount Paid<input id="repaymentAmount" type="number" min="0.01" step="0.01" required></label>
+              <label>Payment Method<select id="repaymentMethod" required><option value="">Select method</option><option>Cash</option><option>E-wallet</option><option>Bank</option><option>Land Title</option><option>Other</option></select></label>
+              <label>Specific / Reference<input id="repaymentSpecific" placeholder="E-wallet name, bank reference, title number, or other details" required></label>
+            </div>
+            <div class="form-actions"><button type="submit" class="btn primary">Record Repayment</button></div>
+          </form>
+          <div class="actions no-print repayment-actions"><button class="btn primary" id="showRepaymentForm" data-admin>+ Add Repayment</button></div>
+          <div id="customerAccounts" class="customer-accounts"></div>
+        </div>
+      </section>
+
+      <section id="members" class="view" data-admin>
+        <div class="panel">
+          <div class="panel-header">
+            <div><p class="eyebrow">Admin controls</p><h2>Member Management</h2></div>
+          </div>
+          <form id="memberEditForm" class="member-edit-form hidden">
+            <div class="section-title"><h3>Edit Member Details</h3><button type="button" class="icon-btn delete" id="cancelMemberEdit" aria-label="Close edit form">�</button></div>
+            <div class="member-edit-fields">
+              <label>Full Name<input id="memberEditName" required></label>
+              <label>Username<input id="memberEditUsername" required></label>
+              <label>New Password <small>(leave blank to keep current)</small><input id="memberEditPassword" type="password" minlength="6"></label>
+            </div>
+            <div class="form-actions"><button type="submit" class="btn primary">Save Member Details</button></div>
+          </form>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Full Name</th><th>Username</th><th>Status</th><th>Actions</th></tr></thead>
+              <tbody id="memberTable"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section id="codebackup" class="view" data-admin>
+        <div class="panel">
+          <div class="panel-header">
+            <div><p class="eyebrow">Admin tools</p><h2>Code Backup</h2></div>
+          </div>
+          <p>Export every website code file into one JSON backup, or import a previously exported backup.</p>
+          <div class="code-file-list">
+            <span>index.html</span><span>src/App.jsx</span><span>src/main.jsx</span><span>legacy.html</span><span>styles.css</span><span>app.js</span><span>server.js</span><span>package.json</span><span>vite.config.mjs</span>
+          </div>
+          <div class="code-backup-actions no-print">
+            <button class="btn primary" id="exportCode">Export All Code</button>
+            <label class="btn secondary code-import-label">Import Code<input id="importCodeFile" type="file" accept=".json,application/json"></label>
+          </div>
+          <div id="codeBackupStatus" class="code-backup-status" role="status"></div>
+        </div>
+      </section>
+
+      <section id="journal" class="view print-section">
+        <div class="panel">
+          <div class="panel-header">
+            <div><p class="eyebrow">Transaction ledger</p><h2>Journal Report</h2></div>
+            <button class="btn secondary no-print icon-btn-text" id="printJournal"><svg viewBox="0 0 24 24"><path d="M6 9V2h12v7h2a3 3 0 0 1 3 3v6h-5v4H6v-4H1v-6a3 3 0 0 1 3-3h2Zm2-5v5h8V4H8Zm8 12H8v4h8v-4Zm3-5H5a1 1 0 0 0-1 1v4h2v-2h12v2h2v-4a1 1 0 0 0-1-1Z"/></svg>Print Journal</button>
+          </div>
+          <div class="filters no-print"><label>From<input type="date" id="journalFrom"></label><label>To<input type="date" id="journalTo"></label><button class="btn secondary" id="filterJournal">Filter</button></div>
+          <div class="table-wrap"><table><thead><tr><th>Date</th><th>Reference</th><th>Account</th><th>Description</th><th>Debit</th><th>Credit</th></tr></thead><tbody id="journalTable"></tbody></table></div>
+        </div>
+      </section>
+
+      <section id="financial" class="view print-section">
+        <div class="panel">
+          <div class="panel-header">
+            <div><p class="eyebrow">Summary statement</p><h2>Financial Report</h2></div>
+            <button class="btn secondary no-print icon-btn-text" id="printFinancial"><svg viewBox="0 0 24 24"><path d="M6 9V2h12v7h2a3 3 0 0 1 3 3v6h-5v4H6v-4H1v-6a3 3 0 0 1 3-3h2Zm2-5v5h8V4H8Zm8 12H8v4h8v-4Zm3-5H5a1 1 0 0 0-1 1v4h2v-2h12v2h2v-4a1 1 0 0 0-1-1Z"/></svg>Print Financial Report</button>
+          </div>
+          <div class="financial-grid">
+            <article><span>Sales Revenue</span><strong id="finSales">?0.00</strong></article>
+            <article><span>Cost of Goods Sold</span><strong id="finCogs">?0.00</strong></article>
+            <article><span>Gross Profit</span><strong id="finProfit">?0.00</strong></article>
+            <article><span>Accounts Receivable</span><strong id="finReceivable">?0.00</strong></article>
+          </div>
+          <h3>Account Summary</h3>
+          <div class="table-wrap"><table><thead><tr><th>Account</th><th>Debit</th><th>Credit</th><th>Balance</th></tr></thead><tbody id="financialTable"></tbody></table></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div id="toast" class="toast no-print"></div>
+  <script src="app.js"></script>
+</body>
+</html>
