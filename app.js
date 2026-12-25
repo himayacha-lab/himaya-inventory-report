@@ -132,6 +132,7 @@ function normalizeState(saved) {
     entry = entry && typeof entry === "object" ? entry : {};
     return {
     ...entry,
+    id: String(entry.id || uid("J")),
     date: String(entry.date || ""),
     reference: String(entry.reference || ""),
     account: String(entry.account || ""),
@@ -151,6 +152,8 @@ let activeView = "dashboard";
 let currentUser = null;
 let customerDocumentData = {};
 let itemImageData = "";
+let selectedJournalIds = new Set();
+let selectedFinancialAccounts = new Set();
 
 function loadState() {
   try {
@@ -519,8 +522,55 @@ function renderJournal(from = "", to = "") {
   if (from) entries = entries.filter(e => e.date >= from);
   if (to) entries = entries.filter(e => e.date <= to);
   document.getElementById("journalTable").innerHTML = entries.map(e =>
-    `<tr><td>${escapeHtml(e.date)}</td><td>${escapeHtml(e.reference)}</td><td>${escapeHtml(e.account)}</td><td>${escapeHtml(e.description)}</td><td>${money(e.debit)}</td><td>${money(e.credit)}</td></tr>`
-  ).join("") || `<tr><td colspan="6">No journal entries</td></tr>`;
+    `<tr><td class="no-print" data-admin><input class="report-select-checkbox journal-row-select" type="checkbox" data-id="${escapeHtml(e.id)}" ${selectedJournalIds.has(e.id) ? "checked" : ""} aria-label="Select journal entry ${escapeHtml(e.reference)}"></td><td>${escapeHtml(e.date)}</td><td>${escapeHtml(e.reference)}</td><td>${escapeHtml(e.account)}</td><td>${escapeHtml(e.description)}</td><td>${money(e.debit)}</td><td>${money(e.credit)}</td><td class="no-print" data-admin><div class="report-row-actions"><button class="icon-btn edit edit-journal" data-id="${escapeHtml(e.id)}" aria-label="Edit journal entry ${escapeHtml(e.reference)}" title="Edit">${editIcon()}</button><button class="icon-btn delete delete-journal" data-id="${escapeHtml(e.id)}" aria-label="Delete journal entry ${escapeHtml(e.reference)}" title="Delete">${deleteIcon()}</button></div></td></tr>`
+  ).join("") || `<tr><td colspan="8">No journal entries</td></tr>`;
+  syncJournalSelection(entries);
+}
+
+function editJournalEntry(id) {
+  const entry = state.journal.find(item => item.id === id);
+  if (!entry) return;
+  const date = window.prompt("Edit journal date", entry.date);
+  if (date === null) return;
+  const reference = window.prompt("Edit journal reference", entry.reference);
+  if (reference === null) return;
+  const account = window.prompt("Edit account", entry.account);
+  if (account === null) return;
+  const description = window.prompt("Edit description", entry.description);
+  if (description === null) return;
+  const debit = window.prompt("Edit debit amount", String(entry.debit));
+  if (debit === null) return;
+  const credit = window.prompt("Edit credit amount", String(entry.credit));
+  if (credit === null) return;
+  const debitValue = Number(debit);
+  const creditValue = Number(credit);
+  if (!date.trim() || !account.trim() || !Number.isFinite(debitValue) || !Number.isFinite(creditValue) || debitValue < 0 || creditValue < 0) {
+    showToast("Enter a valid journal date, account, and non-negative amounts");
+    return;
+  }
+  Object.assign(entry, {
+    date: date.trim(),
+    reference: reference.trim(),
+    account: account.trim(),
+    description: description.trim(),
+    debit: debitValue,
+    credit: creditValue
+  });
+  saveState();
+  renderJournal(document.getElementById("journalFrom").value, document.getElementById("journalTo").value);
+  renderFinancial();
+  showToast("Journal entry updated");
+}
+
+function deleteJournalEntries(ids) {
+  if (!ids.length) return;
+  if (!window.confirm(`Delete ${ids.length} journal ${ids.length === 1 ? "entry" : "entries"}?`)) return;
+  state.journal = state.journal.filter(entry => !ids.includes(entry.id));
+  ids.forEach(id => selectedJournalIds.delete(id));
+  saveState();
+  renderJournal(document.getElementById("journalFrom").value, document.getElementById("journalTo").value);
+  renderFinancial();
+  showToast("Journal entry deleted");
 }
 
 function renderFinancial() {
@@ -538,9 +588,62 @@ function renderFinancial() {
     accounts[e.account].debit += e.debit;
     accounts[e.account].credit += e.credit;
   });
-  document.getElementById("financialTable").innerHTML = Object.entries(accounts).map(([name, a]) =>
-    `<tr><td>${escapeHtml(name)}</td><td>${money(a.debit)}</td><td>${money(a.credit)}</td><td>${money(a.debit - a.credit)}</td></tr>`
-  ).join("") || `<tr><td colspan="4">No account data</td></tr>`;
+  const accountRows = Object.entries(accounts);
+  document.getElementById("financialTable").innerHTML = accountRows.map(([name, a]) =>
+    `<tr><td class="no-print" data-admin><input class="report-select-checkbox financial-row-select" type="checkbox" data-account="${escapeHtml(name)}" ${selectedFinancialAccounts.has(name) ? "checked" : ""} aria-label="Select ${escapeHtml(name)} account"></td><td>${escapeHtml(name)}</td><td>${money(a.debit)}</td><td>${money(a.credit)}</td><td>${money(a.debit - a.credit)}</td><td class="no-print" data-admin><div class="report-row-actions"><button class="icon-btn edit edit-financial-account" data-account="${escapeHtml(name)}" aria-label="Edit ${escapeHtml(name)} account" title="Edit">${editIcon()}</button><button class="icon-btn delete delete-financial-account" data-account="${escapeHtml(name)}" aria-label="Delete ${escapeHtml(name)} account" title="Delete">${deleteIcon()}</button></div></td></tr>`
+  ).join("") || `<tr><td colspan="6">No account data</td></tr>`;
+  syncFinancialSelection(accountRows.map(([name]) => name));
+}
+
+function editFinancialAccount(account) {
+  const newAccount = window.prompt("Edit account name", account);
+  if (newAccount === null) return;
+  const normalizedAccount = newAccount.trim();
+  if (!normalizedAccount) {
+    showToast("Account name is required");
+    return;
+  }
+  if (normalizedAccount !== account && state.journal.some(entry => entry.account === normalizedAccount)) {
+    showToast("That account already exists");
+    return;
+  }
+  state.journal.forEach(entry => {
+    if (entry.account === account) entry.account = normalizedAccount;
+  });
+  selectedFinancialAccounts.delete(account);
+  if (normalizedAccount !== account) selectedFinancialAccounts.add(normalizedAccount);
+  saveState();
+  renderJournal(document.getElementById("journalFrom").value, document.getElementById("journalTo").value);
+  renderFinancial();
+  showToast("Account updated");
+}
+
+function deleteFinancialAccounts(accounts) {
+  if (!accounts.length) return;
+  if (!window.confirm(`Delete ${accounts.length} account${accounts.length === 1 ? "" : "s"} and all related journal entries?`)) return;
+  state.journal = state.journal.filter(entry => !accounts.includes(entry.account));
+  accounts.forEach(account => selectedFinancialAccounts.delete(account));
+  saveState();
+  renderJournal(document.getElementById("journalFrom").value, document.getElementById("journalTo").value);
+  renderFinancial();
+  showToast("Account deleted");
+}
+
+function syncJournalSelection(entries) {
+  const visibleIds = entries.map(entry => entry.id);
+  const selectedVisible = visibleIds.filter(id => selectedJournalIds.has(id)).length;
+  const selectAll = document.getElementById("journalSelectAll");
+  selectAll.checked = visibleIds.length > 0 && selectedVisible === visibleIds.length;
+  selectAll.indeterminate = selectedVisible > 0 && selectedVisible < visibleIds.length;
+  document.getElementById("journalDeleteSelected").disabled = selectedJournalIds.size === 0;
+}
+
+function syncFinancialSelection(accountNames) {
+  const selectedVisible = accountNames.filter(name => selectedFinancialAccounts.has(name)).length;
+  const selectAll = document.getElementById("financialSelectAll");
+  selectAll.checked = accountNames.length > 0 && selectedVisible === accountNames.length;
+  selectAll.indeterminate = selectedVisible > 0 && selectedVisible < accountNames.length;
+  document.getElementById("financialDeleteSelected").disabled = selectedFinancialAccounts.size === 0;
 }
 
 function completeSale(event) {
@@ -579,8 +682,8 @@ function completeSale(event) {
   }
   const debitAccount = payment === "Cash Borrowed" ? "Accounts Receivable" : "Cash";
   state.journal.push(
-    { date, reference: receipt, account: debitAccount, description: `Sale to ${sale.customerName}`, debit: total, credit: 0 },
-    { date, reference: receipt, account: "Sales Revenue", description: `Sale ${receipt}`, debit: 0, credit: total }
+    { id: uid("J"), date, reference: receipt, account: debitAccount, description: `Sale to ${sale.customerName}`, debit: total, credit: 0 },
+    { id: uid("J"), date, reference: receipt, account: "Sales Revenue", description: `Sale ${receipt}`, debit: 0, credit: total }
   );
   saveState();
   state.categories.forEach(category => {
@@ -1385,8 +1488,8 @@ document.getElementById("repaymentForm").addEventListener("submit", e => {
   });
   const paymentMethod = document.getElementById("repaymentMethod").value;
   state.journal.push(
-    { date: document.getElementById("repaymentDate").value, reference: `RP-${customer.account}`, account: "Accounts Receivable", description: `Repayment from ${customer.name}`, debit: 0, credit: amount },
-    { date: document.getElementById("repaymentDate").value, reference: `RP-${customer.account}`, account: paymentMethod, description: `${paymentMethod} repayment from ${customer.name}`, debit: amount, credit: 0 }
+    { id: uid("J"), date: document.getElementById("repaymentDate").value, reference: `RP-${customer.account}`, account: "Accounts Receivable", description: `Repayment from ${customer.name}`, debit: 0, credit: amount },
+    { id: uid("J"), date: document.getElementById("repaymentDate").value, reference: `RP-${customer.account}`, account: paymentMethod, description: `${paymentMethod} repayment from ${customer.name}`, debit: amount, credit: 0 }
   );
   saveState();
   e.target.reset();
@@ -1447,6 +1550,57 @@ document.getElementById("customerAccounts").addEventListener("click", e => {
 
 document.getElementById("filterJournal").addEventListener("click", () =>
   renderJournal(document.getElementById("journalFrom").value, document.getElementById("journalTo").value)
+);
+document.getElementById("journalSelectAll").addEventListener("change", e => {
+  const entries = state.journal.filter(entry =>
+    (!document.getElementById("journalFrom").value || entry.date >= document.getElementById("journalFrom").value)
+    && (!document.getElementById("journalTo").value || entry.date <= document.getElementById("journalTo").value)
+  );
+  entries.forEach(entry => {
+    if (e.target.checked) selectedJournalIds.add(entry.id);
+    else selectedJournalIds.delete(entry.id);
+  });
+  renderJournal(document.getElementById("journalFrom").value, document.getElementById("journalTo").value);
+});
+document.getElementById("journalTable").addEventListener("change", e => {
+  const checkbox = e.target.closest(".journal-row-select");
+  if (!checkbox) return;
+  if (checkbox.checked) selectedJournalIds.add(checkbox.dataset.id);
+  else selectedJournalIds.delete(checkbox.dataset.id);
+  renderJournal(document.getElementById("journalFrom").value, document.getElementById("journalTo").value);
+});
+document.getElementById("journalTable").addEventListener("click", e => {
+  const editButton = e.target.closest(".edit-journal");
+  const deleteButton = e.target.closest(".delete-journal");
+  if (editButton) editJournalEntry(editButton.dataset.id);
+  if (deleteButton) deleteJournalEntries([deleteButton.dataset.id]);
+});
+document.getElementById("journalDeleteSelected").addEventListener("click", () =>
+  deleteJournalEntries([...selectedJournalIds])
+);
+document.getElementById("financialSelectAll").addEventListener("change", e => {
+  const accounts = [...new Set(state.journal.map(entry => entry.account))];
+  accounts.forEach(account => {
+    if (e.target.checked) selectedFinancialAccounts.add(account);
+    else selectedFinancialAccounts.delete(account);
+  });
+  renderFinancial();
+});
+document.getElementById("financialTable").addEventListener("change", e => {
+  const checkbox = e.target.closest(".financial-row-select");
+  if (!checkbox) return;
+  if (checkbox.checked) selectedFinancialAccounts.add(checkbox.dataset.account);
+  else selectedFinancialAccounts.delete(checkbox.dataset.account);
+  renderFinancial();
+});
+document.getElementById("financialTable").addEventListener("click", e => {
+  const editButton = e.target.closest(".edit-financial-account");
+  const deleteButton = e.target.closest(".delete-financial-account");
+  if (editButton) editFinancialAccount(editButton.dataset.account);
+  if (deleteButton) deleteFinancialAccounts([deleteButton.dataset.account]);
+});
+document.getElementById("financialDeleteSelected").addEventListener("click", () =>
+  deleteFinancialAccounts([...selectedFinancialAccounts])
 );
 document.getElementById("printPos").addEventListener("click", () => printView("pos"));
 document.getElementById("printDashboard").addEventListener("click", () => printView("dashboard"));

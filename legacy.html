@@ -277,10 +277,13 @@
         <div class="panel">
           <div class="panel-header">
             <div><p class="eyebrow">Transaction ledger</p><h2>Journal Report</h2></div>
-            <button class="btn secondary no-print icon-btn-text" id="printJournal"><svg viewBox="0 0 24 24"><path d="M6 9V2h12v7h2a3 3 0 0 1 3 3v6h-5v4H6v-4H1v-6a3 3 0 0 1 3-3h2Zm2-5v5h8V4H8Zm8 12H8v4h8v-4Zm3-5H5a1 1 0 0 0-1 1v4h2v-2h12v2h2v-4a1 1 0 0 0-1-1Z"/></svg>Print Journal</button>
+            <div class="actions no-print">
+              <button class="btn danger" id="journalDeleteSelected" data-admin disabled>Delete selected</button>
+              <button class="btn secondary icon-btn-text" id="printJournal"><svg viewBox="0 0 24 24"><path d="M6 9V2h12v7h2a3 3 0 0 1 3 3v6h-5v4H6v-4H1v-6a3 3 0 0 1 3-3h2Zm2-5v5h8V4H8Zm8 12H8v4h8v-4Zm3-5H5a1 1 0 0 0-1 1v4h2v-2h12v2h2v-4a1 1 0 0 0-1-1Z"/></svg>Print Journal</button>
+            </div>
           </div>
           <div class="filters no-print"><label>From<input type="date" id="journalFrom"></label><label>To<input type="date" id="journalTo"></label><button class="btn secondary" id="filterJournal">Filter</button></div>
-          <div class="table-wrap"><table><thead><tr><th>Date</th><th>Reference</th><th>Account</th><th>Description</th><th>Debit</th><th>Credit</th></tr></thead><tbody id="journalTable"></tbody></table></div>
+          <div class="table-wrap"><table><thead><tr><th class="no-print" data-admin><input id="journalSelectAll" class="report-select-checkbox" type="checkbox" aria-label="Select all journal entries"></th><th>Date</th><th>Reference</th><th>Account</th><th>Description</th><th>Debit</th><th>Credit</th><th class="no-print" data-admin>Actions</th></tr></thead><tbody id="journalTable"></tbody></table></div>
         </div>
       </section>
 
@@ -288,7 +291,10 @@
         <div class="panel">
           <div class="panel-header">
             <div><p class="eyebrow">Summary statement</p><h2>Financial Report</h2></div>
-            <button class="btn secondary no-print icon-btn-text" id="printFinancial"><svg viewBox="0 0 24 24"><path d="M6 9V2h12v7h2a3 3 0 0 1 3 3v6h-5v4H6v-4H1v-6a3 3 0 0 1 3-3h2Zm2-5v5h8V4H8Zm8 12H8v4h8v-4Zm3-5H5a1 1 0 0 0-1 1v4h2v-2h12v2h2v-4a1 1 0 0 0-1-1Z"/></svg>Print Financial Report</button>
+            <div class="actions no-print">
+              <button class="btn danger" id="financialDeleteSelected" data-admin disabled>Delete selected</button>
+              <button class="btn secondary icon-btn-text" id="printFinancial"><svg viewBox="0 0 24 24"><path d="M6 9V2h12v7h2a3 3 0 0 1 3 3v6h-5v4H6v-4H1v-6a3 3 0 0 1 3-3h2Zm2-5v5h8V4H8Zm8 12H8v4h8v-4Zm3-5H5a1 1 0 0 0-1 1v4h2v-2h12v2h2v-4a1 1 0 0 0-1-1Z"/></svg>Print Financial Report</button>
+            </div>
           </div>
           <div class="financial-grid">
             <article><span>Sales Revenue</span><strong id="finSales">?0.00</strong></article>
@@ -297,7 +303,7 @@
             <article><span>Accounts Receivable</span><strong id="finReceivable">?0.00</strong></article>
           </div>
           <h3>Account Summary</h3>
-          <div class="table-wrap"><table><thead><tr><th>Account</th><th>Debit</th><th>Credit</th><th>Balance</th></tr></thead><tbody id="financialTable"></tbody></table></div>
+          <div class="table-wrap"><table><thead><tr><th class="no-print" data-admin><input id="financialSelectAll" class="report-select-checkbox" type="checkbox" aria-label="Select all account summaries"></th><th>Account</th><th>Debit</th><th>Credit</th><th>Balance</th><th class="no-print" data-admin>Actions</th></tr></thead><tbody id="financialTable"></tbody></table></div>
         </div>
       </section>
     </main>
