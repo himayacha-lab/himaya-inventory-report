@@ -574,6 +574,12 @@ function saveUsers(users) {
   localStorage.setItem(USERS_KEY, JSON.stringify(users));
 }
 
+function setAuthMessage(message, tone = "error") {
+  const authError = document.getElementById("authError");
+  authError.textContent = message;
+  authError.className = `auth-error ${tone}`;
+}
+
 async function hashPassword(password) {
   try {
     const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(password));
@@ -644,7 +650,7 @@ function showAuthTab(tabName) {
   document.querySelectorAll(".auth-tab").forEach(tab => tab.classList.toggle("active", tab.dataset.authTab === tabName));
   document.getElementById("loginForm").classList.toggle("hidden", tabName !== "login");
   document.getElementById("signupForm").classList.toggle("hidden", tabName !== "signup");
-  document.getElementById("authError").textContent = "";
+  setAuthMessage("");
 }
 
 function applyTheme() {
@@ -735,22 +741,49 @@ document.getElementById("logoutButton").addEventListener("click", () => {
 
 document.getElementById("loginForm").addEventListener("submit", async e => {
   e.preventDefault();
+  const submitButton = document.getElementById("loginSubmit");
+  submitButton.disabled = true;
+  submitButton.textContent = "Logging in...";
+  e.target.setAttribute("aria-busy", "true");
   const role = document.getElementById("loginRole").value;
   const username = document.getElementById("loginUsername").value.trim().toLowerCase();
-  const passwordHash = await hashPassword(document.getElementById("loginPassword").value);
-  const user = loadUsers().find(u => u.username === username && u.role === role && u.passwordHash === passwordHash);
-  if (!user) {
-    document.getElementById("authError").textContent = "Invalid username, password, or account type.";
-    return;
+  try {
+    const passwordHash = await hashPassword(document.getElementById("loginPassword").value);
+    const user = loadUsers().find(u => u.username === username && u.role === role && u.passwordHash === passwordHash);
+    if (!user) {
+      setAuthMessage("Invalid username, password, or account type.");
+      return;
+    }
+    if (user.role === "member" && user.status !== "accepted") {
+      if (user.status === "suspended") {
+        setAuthMessage("This member account is suspended. Contact your administrator for assistance.");
+      } else {
+        setAuthMessage(
+          "Your member application is under review. Contact your administrator for approval updates.",
+          "pending"
+        );
+      }
+      return;
+    }
+    setAuthenticatedUser({ name: user.name, username: user.username, role: user.role });
+    e.target.reset();
+  } finally {
+    submitButton.disabled = false;
+    submitButton.textContent = "Log In";
+    e.target.removeAttribute("aria-busy");
   }
-  if (user.role === "member" && user.status !== "accepted") {
-    document.getElementById("authError").textContent = user.status === "suspended"
-      ? "This member account is suspended."
-      : "This member application is still pending.";
-    return;
-  }
-  setAuthenticatedUser({ name: user.name, username: user.username, role: user.role });
-  e.target.reset();
+});
+
+document.getElementById("toggleLoginPassword").addEventListener("click", e => {
+  const passwordInput = document.getElementById("loginPassword");
+  const showingPassword = passwordInput.type === "text";
+  passwordInput.type = showingPassword ? "password" : "text";
+  e.currentTarget.textContent = showingPassword ? "Show" : "Hide";
+  e.currentTarget.setAttribute("aria-label", showingPassword ? "Show password" : "Hide password");
+});
+
+document.getElementById("forgotPasswordButton").addEventListener("click", () => {
+  setAuthMessage("For password help, contact your administrator.", "info");
 });
 
 document.getElementById("signupForm").addEventListener("submit", async e => {
@@ -760,19 +793,19 @@ document.getElementById("signupForm").addEventListener("submit", async e => {
   const password = document.getElementById("signupPassword").value;
   const confirm = document.getElementById("signupConfirm").value;
   if (password !== confirm) {
-    document.getElementById("authError").textContent = "Passwords do not match.";
+    setAuthMessage("Passwords do not match.");
     return;
   }
   const users = loadUsers();
   if (users.some(u => u.username === username)) {
-    document.getElementById("authError").textContent = "That username is already registered.";
+    setAuthMessage("That username is already registered.");
     return;
   }
   users.push({ username, name, role: "member", status: "pending", passwordHash: await hashPassword(password) });
   saveUsers(users);
   e.target.reset();
   showAuthTab("login");
-  document.getElementById("authError").textContent = "Member application submitted. Wait for admin approval.";
+  setAuthMessage("Member application submitted. Wait for admin approval.", "success");
 });
 
 document.getElementById("memberTable").addEventListener("click", async e => {

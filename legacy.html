@@ -18,9 +18,16 @@
         <h2>Welcome back</h2>
         <p>Sign in to continue to the system.</p>
         <label>Account Type<select id="loginRole" required><option value="member">Member</option><option value="admin">Admin</option></select></label>
-        <label>Username<input id="loginUsername" autocomplete="username" required></label>
-        <label>Password<input id="loginPassword" type="password" autocomplete="current-password" required></label>
-        <button class="btn primary auth-submit" type="submit">Log In</button>
+        <label>Email or Username<input id="loginUsername" autocomplete="username" required></label>
+        <label for="loginPassword">Password</label>
+        <div class="password-field">
+          <input id="loginPassword" type="password" autocomplete="current-password" required>
+          <button id="toggleLoginPassword" class="password-toggle" type="button" aria-controls="loginPassword" aria-label="Show password">Show</button>
+        </div>
+        <div class="auth-helper-row">
+          <button id="forgotPasswordButton" class="auth-link" type="button">Forgot Password?</button>
+        </div>
+        <button id="loginSubmit" class="btn primary auth-submit" type="submit">Log In</button>
       </form>
       <form id="signupForm" class="auth-form hidden">
         <h2>Create member account</h2>
@@ -31,7 +38,7 @@
         <label>Confirm Password<input id="signupConfirm" type="password" minlength="6" autocomplete="new-password" required></label>
         <button class="btn primary auth-submit" type="submit">Sign Up</button>
       </form>
-      <div id="authError" class="auth-error" role="alert"></div>
+      <div id="authError" class="auth-error" role="status" aria-live="polite"></div>
     </div>
   </div>
 
