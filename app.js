@@ -1,3 +1,5 @@
+import { supabase, supabaseConfigError } from "./src/supabase";
+
 const STORAGE_KEY = "himaya-system-v1";
 const USERS_KEY = "himaya-users-v1";
 const SESSION_KEY = "himaya-session-v1";
@@ -589,14 +591,69 @@ async function hashPassword(password) {
   }
 }
 
-function initializeAuth() {
-  try {
-    currentUser = JSON.parse(sessionStorage.getItem(SESSION_KEY));
-  } catch {
-    currentUser = null;
+async function getSupabaseProfile(userId) {
+  const { data, error } = await supabase
+    .from("app_users")
+    .select("username,name,role,status,email")
+    .eq("auth_user_id", userId)
+    .maybeSingle();
+  if (error) throw error;
+  return data;
+}
+
+async function authenticateSupabaseSession(session) {
+  const profile = await getSupabaseProfile(session.user.id);
+  if (!profile) {
+    await supabase.auth.signOut();
+    setAuthMessage("No member profile was found for this account.");
+    return;
   }
-  if (currentUser) setAuthenticatedUser(currentUser);
-  else document.getElementById("authScreen").classList.remove("hidden");
+  if (profile.status !== "accepted") {
+    await supabase.auth.signOut();
+    setAuthMessage(
+      profile.status === "suspended"
+        ? "This member account is suspended. Contact your administrator for assistance."
+        : "Your member application is under review. Contact your administrator for approval updates.",
+      profile.status === "pending" ? "pending" : "error"
+    );
+    return;
+  }
+  setAuthenticatedUser({ name: profile.name, username: profile.username, role: profile.role });
+}
+
+async function initializeAuth() {
+  if (!supabase) {
+    try {
+      currentUser = JSON.parse(sessionStorage.getItem(SESSION_KEY));
+    } catch {
+      currentUser = null;
+    }
+    if (currentUser) setAuthenticatedUser(currentUser);
+    else document.getElementById("authScreen").classList.remove("hidden");
+    return;
+  }
+
+  const recoveryLink = window.location.hash.includes("type=recovery");
+  if (recoveryLink) {
+    showAuthForm("reset");
+  }
+
+  try {
+    const { data, error } = await supabase.auth.getSession();
+    if (error) throw error;
+    if (data.session && !recoveryLink) {
+      await authenticateSupabaseSession(data.session);
+    } else if (!recoveryLink) {
+      document.getElementById("authScreen").classList.remove("hidden");
+    }
+  } catch (error) {
+    document.getElementById("authScreen").classList.remove("hidden");
+    setAuthMessage(error.message || "Unable to connect to Supabase.");
+  }
+
+  supabase.auth.onAuthStateChange((event) => {
+    if (event === "PASSWORD_RECOVERY") showAuthForm("reset");
+  });
 }
 
 function setAuthenticatedUser(user) {
@@ -646,11 +703,19 @@ function closeMemberEdit() {
   document.getElementById("memberEditForm").classList.add("hidden");
 }
 
+function showAuthForm(formName) {
+  document.getElementById("loginForm").classList.toggle("hidden", formName !== "login");
+  document.getElementById("signupForm").classList.toggle("hidden", formName !== "signup");
+  document.getElementById("recoveryForm").classList.toggle("hidden", formName !== "recovery");
+  document.getElementById("resetPasswordForm").classList.toggle("hidden", formName !== "reset");
+  document.querySelector(".auth-tabs").classList.toggle("hidden", formName === "recovery" || formName === "reset");
+  document.getElementById("authScreen").classList.remove("hidden");
+  setAuthMessage("");
+}
+
 function showAuthTab(tabName) {
   document.querySelectorAll(".auth-tab").forEach(tab => tab.classList.toggle("active", tab.dataset.authTab === tabName));
-  document.getElementById("loginForm").classList.toggle("hidden", tabName !== "login");
-  document.getElementById("signupForm").classList.toggle("hidden", tabName !== "signup");
-  setAuthMessage("");
+  showAuthForm(tabName);
 }
 
 function applyTheme() {
@@ -731,7 +796,14 @@ document.getElementById("darkModeToggle").addEventListener("click", () => {
   document.body.classList.toggle("dark", dark);
   localStorage.setItem(THEME_KEY, dark ? "dark" : "light");
 });
-document.getElementById("logoutButton").addEventListener("click", () => {
+document.getElementById("logoutButton").addEventListener("click", async () => {
+  if (supabase) {
+    const { error } = await supabase.auth.signOut();
+    if (error) {
+      showToast(error.message || "Unable to log out.");
+      return;
+    }
+  }
   sessionStorage.removeItem(SESSION_KEY);
   currentUser = null;
   document.body.classList.remove("member", "admin");
@@ -746,27 +818,56 @@ document.getElementById("loginForm").addEventListener("submit", async e => {
   submitButton.textContent = "Logging in...";
   e.target.setAttribute("aria-busy", "true");
   const role = document.getElementById("loginRole").value;
-  const username = document.getElementById("loginUsername").value.trim().toLowerCase();
+  const email = document.getElementById("loginUsername").value.trim().toLowerCase();
   try {
-    const passwordHash = await hashPassword(document.getElementById("loginPassword").value);
-    const user = loadUsers().find(u => u.username === username && u.role === role && u.passwordHash === passwordHash);
-    if (!user) {
-      setAuthMessage("Invalid username, password, or account type.");
-      return;
-    }
-    if (user.role === "member" && user.status !== "accepted") {
-      if (user.status === "suspended") {
-        setAuthMessage("This member account is suspended. Contact your administrator for assistance.");
-      } else {
-        setAuthMessage(
-          "Your member application is under review. Contact your administrator for approval updates.",
-          "pending"
-        );
+    if (supabase) {
+      const password = document.getElementById("loginPassword").value;
+      const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+      if (error) {
+        setAuthMessage("Invalid email, password, or account type.");
+        return;
       }
-      return;
+      const profile = await getSupabaseProfile(data.user.id);
+      if (!profile || profile.role !== role) {
+        await supabase.auth.signOut();
+        setAuthMessage("Invalid email, password, or account type.");
+        return;
+      }
+      if (profile.status !== "accepted") {
+        await supabase.auth.signOut();
+        setAuthMessage(
+          profile.status === "suspended"
+            ? "This member account is suspended. Contact your administrator for assistance."
+            : "Your member application is under review. Contact your administrator for approval updates.",
+          profile.status === "pending" ? "pending" : "error"
+        );
+        return;
+      }
+      setAuthenticatedUser({ name: profile.name, username: profile.username, role: profile.role });
+      e.target.reset();
+    } else {
+      const passwordHash = await hashPassword(document.getElementById("loginPassword").value);
+      const user = loadUsers().find(u => u.username === email && u.role === role && u.passwordHash === passwordHash);
+      if (!user) {
+        setAuthMessage("Invalid username, password, or account type.");
+        return;
+      }
+      if (user.role === "member" && user.status !== "accepted") {
+        if (user.status === "suspended") {
+          setAuthMessage("This member account is suspended. Contact your administrator for assistance.");
+        } else {
+          setAuthMessage(
+            "Your member application is under review. Contact your administrator for approval updates.",
+            "pending"
+          );
+        }
+        return;
+      }
+      setAuthenticatedUser({ name: user.name, username: user.username, role: user.role });
+      e.target.reset();
     }
-    setAuthenticatedUser({ name: user.name, username: user.username, role: user.role });
-    e.target.reset();
+  } catch (error) {
+    setAuthMessage(error.message || "Unable to log in.");
   } finally {
     submitButton.disabled = false;
     submitButton.textContent = "Log In";
@@ -782,30 +883,102 @@ document.getElementById("toggleLoginPassword").addEventListener("click", e => {
   e.currentTarget.setAttribute("aria-label", showingPassword ? "Show password" : "Hide password");
 });
 
-document.getElementById("forgotPasswordButton").addEventListener("click", () => {
-  setAuthMessage("For password help, contact your administrator.", "info");
+document.getElementById("forgotPasswordButton").addEventListener("click", () => showAuthForm("recovery"));
+document.getElementById("backToLogin").addEventListener("click", () => showAuthTab("login"));
+
+document.getElementById("recoveryForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const submitButton = document.getElementById("recoverySubmit");
+  submitButton.disabled = true;
+  submitButton.textContent = "Sending...";
+  try {
+    if (!supabase) {
+      setAuthMessage(supabaseConfigError);
+      return;
+    }
+    const email = document.getElementById("recoveryEmail").value.trim();
+    const { error } = await supabase.auth.resetPasswordForEmail(email, {
+      redirectTo: window.location.origin
+    });
+    if (error) throw error;
+    setAuthMessage("Recovery link sent. Check your email for the secure reset link.", "success");
+  } catch (error) {
+    setAuthMessage(error.message || "Unable to send the recovery link.");
+  } finally {
+    submitButton.disabled = false;
+    submitButton.textContent = "Send Recovery Link";
+  }
+});
+
+document.getElementById("resetPasswordForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const password = document.getElementById("newPassword").value;
+  const confirm = document.getElementById("confirmNewPassword").value;
+  if (password !== confirm) {
+    setAuthMessage("Passwords do not match.");
+    return;
+  }
+  const submitButton = document.getElementById("resetPasswordSubmit");
+  submitButton.disabled = true;
+  submitButton.textContent = "Updating...";
+  try {
+    if (!supabase) {
+      setAuthMessage(supabaseConfigError);
+      return;
+    }
+    const { error } = await supabase.auth.updateUser({ password });
+    if (error) throw error;
+    await supabase.auth.signOut();
+    e.target.reset();
+    showAuthTab("login");
+    setAuthMessage("Password updated. You can now log in.", "success");
+  } catch (error) {
+    setAuthMessage(error.message || "Unable to update the password.");
+  } finally {
+    submitButton.disabled = false;
+    submitButton.textContent = "Update Password";
+  }
 });
 
 document.getElementById("signupForm").addEventListener("submit", async e => {
   e.preventDefault();
   const name = document.getElementById("signupName").value.trim();
   const username = document.getElementById("signupUsername").value.trim().toLowerCase();
+  const email = document.getElementById("signupEmail").value.trim().toLowerCase();
   const password = document.getElementById("signupPassword").value;
   const confirm = document.getElementById("signupConfirm").value;
   if (password !== confirm) {
     setAuthMessage("Passwords do not match.");
     return;
   }
-  const users = loadUsers();
-  if (users.some(u => u.username === username)) {
-    setAuthMessage("That username is already registered.");
-    return;
+  if (supabase) {
+    const { data, error } = await supabase.auth.signUp({
+      email,
+      password,
+      options: { data: { name, username } }
+    });
+    if (error) {
+      setAuthMessage(error.message || "Unable to submit the member application.");
+      return;
+    }
+    if (data.session) await supabase.auth.signOut();
+  } else {
+    const users = loadUsers();
+    if (users.some(u => u.username === username)) {
+      setAuthMessage("That username is already registered.");
+      return;
+    }
+    users.push({ username, name, role: "member", status: "pending", passwordHash: await hashPassword(password) });
+    saveUsers(users);
   }
-  users.push({ username, name, role: "member", status: "pending", passwordHash: await hashPassword(password) });
-  saveUsers(users);
   e.target.reset();
   showAuthTab("login");
-  setAuthMessage("Member application submitted. Wait for admin approval.", "success");
+  setAuthMessage(
+    supabase
+      ? "Member application submitted. Check your email if confirmation is required."
+      : "Member application submitted. Wait for admin approval.",
+    "success"
+  );
 });
 
 document.getElementById("memberTable").addEventListener("click", async e => {

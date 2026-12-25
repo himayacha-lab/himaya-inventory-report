@@ -18,7 +18,7 @@
         <h2>Welcome back</h2>
         <p>Sign in to continue to the system.</p>
         <label>Account Type<select id="loginRole" required><option value="member">Member</option><option value="admin">Admin</option></select></label>
-        <label>Email or Username<input id="loginUsername" autocomplete="username" required></label>
+        <label>Email<input id="loginUsername" type="email" autocomplete="email" required></label>
         <label for="loginPassword">Password</label>
         <div class="password-field">
           <input id="loginPassword" type="password" autocomplete="current-password" required>
@@ -29,11 +29,26 @@
         </div>
         <button id="loginSubmit" class="btn primary auth-submit" type="submit">Log In</button>
       </form>
+      <form id="recoveryForm" class="auth-form hidden">
+        <h2>Recover your password</h2>
+        <p>Enter your account email to receive a secure recovery link.</p>
+        <label>Email<input id="recoveryEmail" type="email" autocomplete="email" required></label>
+        <button id="recoverySubmit" class="btn primary auth-submit" type="submit">Send Recovery Link</button>
+        <button id="backToLogin" class="auth-link" type="button">Back to Log In</button>
+      </form>
+      <form id="resetPasswordForm" class="auth-form hidden">
+        <h2>Create a new password</h2>
+        <p>Choose a new password for your account.</p>
+        <label>New Password<input id="newPassword" type="password" minlength="6" autocomplete="new-password" required></label>
+        <label>Confirm New Password<input id="confirmNewPassword" type="password" minlength="6" autocomplete="new-password" required></label>
+        <button id="resetPasswordSubmit" class="btn primary auth-submit" type="submit">Update Password</button>
+      </form>
       <form id="signupForm" class="auth-form hidden">
         <h2>Create member account</h2>
         <p>Register for member access.</p>
         <label>Full Name<input id="signupName" autocomplete="name" required></label>
         <label>Username<input id="signupUsername" autocomplete="username" required></label>
+        <label>Email<input id="signupEmail" type="email" autocomplete="email" required></label>
         <label>Password<input id="signupPassword" type="password" minlength="6" autocomplete="new-password" required></label>
         <label>Confirm Password<input id="signupConfirm" type="password" minlength="6" autocomplete="new-password" required></label>
         <button class="btn primary auth-submit" type="submit">Sign Up</button>

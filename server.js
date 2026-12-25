@@ -20,16 +20,19 @@ const mimeTypes = {
 const codeFiles = [
   "index.html",
   ".gitignore",
+  ".env.example",
   "package-lock.json",
   "src/App.jsx",
   "src/main.jsx",
+  "src/supabase.js",
   "legacy.html",
   "styles.css",
   "app.js",
   "server.js",
   "package.json",
   "vite.config.mjs",
-  "supabase/migrations/20261224000000_initial_schema.sql"
+  "supabase/migrations/20261224000000_initial_schema.sql",
+  "supabase/migrations/20261225000000_password_recovery.sql"
 ];
 
 function sendJson(response, statusCode, value) {
