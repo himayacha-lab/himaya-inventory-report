@@ -2,9 +2,6 @@ alter table public.app_users
   add column if not exists email text,
   add column if not exists auth_user_id uuid unique references auth.users(id) on delete cascade;
 
-alter table public.app_users
-  alter column password_hash set default '';
-
 create unique index if not exists app_users_email_unique
   on public.app_users(email)
   where email is not null;
@@ -21,7 +18,6 @@ begin
     name,
     role,
     status,
-    password_hash,
     email,
     auth_user_id
   )
@@ -36,7 +32,6 @@ begin
     ),
     'member',
     'pending',
-    '',
     new.email,
     new.id
   )

@@ -88,8 +88,7 @@ create table public.app_users (
   username text primary key,
   name text not null,
   role text not null check (role in ('admin', 'member')),
-  status text not null check (status in ('accepted', 'pending', 'suspended')),
-  password_hash text not null
+  status text not null check (status in ('accepted', 'pending', 'suspended'))
 );
 
 alter table public.categories enable row level security;
