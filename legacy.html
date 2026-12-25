@@ -132,20 +132,7 @@
               <label>Payment Type<select id="posPayment"><option value="Cash">Cash</option><option value="Cash Borrowed">Cash Borrowed</option></select></label>
               <label>Receipt Number<input id="posReceipt" readonly></label>
             </div>
-            <div class="pos-category-sections">
-              <div class="pos-category-section" data-pos-category="Hardware">
-                <div class="section-title"><h3>Hardware</h3><button type="button" class="btn secondary no-print add-pos-line" data-category="Hardware" data-admin>+ Add Item</button></div>
-                <div class="table-wrap"><table><thead><tr><th>Image</th><th>Item Description</th><th>Quantity</th><th>Unit</th><th>Price</th><th>Amount</th><th class="no-print"></th></tr></thead><tbody id="posLinesHardware"></tbody></table></div>
-              </div>
-              <div class="pos-category-section" data-pos-category="Agricultural">
-                <div class="section-title"><h3>Agricultural</h3><button type="button" class="btn secondary no-print add-pos-line" data-category="Agricultural" data-admin>+ Add Item</button></div>
-                <div class="table-wrap"><table><thead><tr><th>Image</th><th>Item Description</th><th>Quantity</th><th>Unit</th><th>Price</th><th>Amount</th><th class="no-print"></th></tr></thead><tbody id="posLinesAgricultural"></tbody></table></div>
-              </div>
-              <div class="pos-category-section" data-pos-category="Poultry">
-                <div class="section-title"><h3>Poultry</h3><button type="button" class="btn secondary no-print add-pos-line" data-category="Poultry" data-admin>+ Add Item</button></div>
-                <div class="table-wrap"><table><thead><tr><th>Image</th><th>Item Description</th><th>Quantity</th><th>Unit</th><th>Price</th><th>Amount</th><th class="no-print"></th></tr></thead><tbody id="posLinesPoultry"></tbody></table></div>
-              </div>
-            </div>
+            <div id="posCategorySections" class="pos-category-sections"></div>
             <div class="pos-summary">
               <div class="receipt-calculation">
                 <label>Subtotal<strong id="posSubtotal">?0.00</strong></label>

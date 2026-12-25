@@ -32,7 +32,8 @@ const codeFiles = [
   "package.json",
   "vite.config.mjs",
   "supabase/migrations/20261224000000_initial_schema.sql",
-  "supabase/migrations/20261225000000_password_recovery.sql"
+  "supabase/migrations/20261225000000_password_recovery.sql",
+  "supabase/migrations/20261226000000_admin_profiles.sql"
 ];
 
 function sendJson(response, statusCode, value) {
