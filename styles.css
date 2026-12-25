@@ -42,7 +42,6 @@ button { cursor: pointer; }
 .auth-form h2, .auth-form p { margin: 0; }
 .auth-form p { color: var(--muted); margin-bottom: 5px; }
 .auth-submit { margin-top: 4px; }
-.auth-help { text-align: center; color: var(--muted); }
 .auth-error { min-height: 20px; color: var(--red); font-size: 13px; margin-top: 10px; text-align: center; }
 .sidebar { position: sticky; top: 0; height: 100vh; background: var(--navy); color: white; padding: 28px 18px; display: flex; flex-direction: column; }
 .brand { display: flex; align-items: center; gap: 12px; padding: 0 8px 28px; }
@@ -52,7 +51,7 @@ button { cursor: pointer; }
 nav { display: grid; gap: 6px; }
 .nav-btn { border: 0; padding: 13px 14px; border-radius: 8px; background: transparent; color: #bcccdc; text-align: left; }
 .nav-btn:hover, .nav-btn.active { background: rgba(255,255,255,.1); color: white; }
-.reset-btn { margin-top: auto; border: 1px solid #486581; border-radius: 8px; padding: 10px; color: #bcccdc; background: transparent; }
+.setting-btn { margin-top: auto; border: 1px solid #486581; border-radius: 8px; padding: 10px; color: #bcccdc; background: transparent; }
 main { min-width: 0; padding: 0 34px 40px; }
 .topbar { height: 104px; display: flex; align-items: center; justify-content: space-between; }
 .topbar h1 { margin: 2px 0 0; font-size: 29px; }
@@ -130,6 +129,9 @@ input:focus, select:focus { outline: 2px solid #bbd7ff; border-color: var(--blue
 .category-manager { padding: 16px; margin-bottom: 18px; border: 1px solid var(--line); border-radius: 10px; background: #f7f9fb; }
 .category-form { display: flex; gap: 8px; margin-bottom: 14px; }
 .category-form input { flex: 1; }
+.category-name { display: inline-block; color: var(--ink); font-weight: 700; }
+.category-count { display: inline-flex; min-width: 58px; justify-content: center; padding: 4px 8px; border-radius: 999px; background: var(--blue-soft); color: #075db3; font-size: 12px; font-weight: 700; }
+.empty-table-message { color: var(--muted); text-align: center; padding: 22px !important; }
 .customer-form { padding: 18px; background: #f7f9fb; border-radius: 10px; margin-bottom: 20px; }
 .customer-fields { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
 .repayment-form { padding: 18px; background: #f7f9fb; border: 1px solid var(--line); border-radius: 10px; margin-bottom: 12px; }
@@ -246,7 +248,7 @@ body.dark .status.low { background: #4b3518; color: #e2b35b; }
   .sidebar { position: static; height: auto; padding: 16px; }
   .sidebar nav { display: flex; overflow-x: auto; }
   .nav-btn { white-space: nowrap; }
-  .reset-btn { display: none; }
+  .setting-btn { display: none; }
   main { padding: 0 16px 30px; }
   .topbar { height: 88px; }
   .topbar-actions { gap: 5px; }

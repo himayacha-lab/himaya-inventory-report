@@ -3,25 +3,21 @@ const USERS_KEY = "himaya-users-v1";
 const SESSION_KEY = "himaya-session-v1";
 const THEME_KEY = "himaya-theme-v1";
 
-const demoData = {
-  categories: [
-    { id: "CAT1", name: "Hardware" },
-    { id: "CAT2", name: "Agricultural" },
-    { id: "CAT3", name: "Poultry" }
-  ],
-  items: [
-    { id: "I1", description: "Rice", categoryId: "CAT2", quantity: 42, unit: "Sack", price: 2400, reorder: 10 },
-    { id: "I2", description: "Cooking Oil", categoryId: "CAT2", quantity: 18, unit: "Gallon", price: 480, reorder: 5 },
-    { id: "I3", description: "Sugar", categoryId: "CAT2", quantity: 7, unit: "Kilo grams", price: 95, reorder: 10 },
-    { id: "I4", description: "Eggs", categoryId: "CAT3", quantity: 120, unit: "Pieces", price: 9, reorder: 30 }
-  ],
-  customers: [
-    { id: "C1", name: "Juan Dela Cruz", account: "AC-001", address: "Poblacion, Himaya", phone: "09171234567", email: "juan@example.com", borrowed: 1500, creditedDate: "2026-12-01", repayments: [], items: [{ description: "Rice", quantity: 1, unit: "Sack", subtotal: 2400, interestRate: 5, total: 2520 }] },
-    { id: "C2", name: "Maria Santos", account: "AC-002", address: "", phone: "09180000000", email: "", borrowed: 0, creditedDate: "", repayments: [], items: [] }
-  ],
-  sales: [],
-  journal: []
-};
+const INITIAL_CATEGORIES = [
+  { id: "CAT1", name: "Hardware" },
+  { id: "CAT2", name: "Agricultural" },
+  { id: "CAT3", name: "Poultry" }
+];
+
+function createEmptyState() {
+  return {
+    categories: structuredClone(INITIAL_CATEGORIES),
+    items: [],
+    customers: [],
+    sales: [],
+    journal: []
+  };
+}
 
 let state = loadState();
 let editingCustomerId = null;
@@ -38,31 +34,28 @@ function loadState() {
     if (saved && saved.items && saved.customers) {
       const legacyCategoryMap = { Groceries: "Agricultural", Household: "Hardware", General: "Poultry" };
       if (Array.isArray(saved.categories)) {
-        saved.categories = saved.categories.map(category => ({
-          ...category,
-          name: legacyCategoryMap[category.name] || category.name
-        }));
+        saved.categories = saved.categories.map(category => {
+          const requiredCategory = INITIAL_CATEGORIES.find(required => required.id === category.id);
+          const normalizedName = String(category.name || "").trim();
+          const legacyName = legacyCategoryMap[normalizedName] || normalizedName;
+          return {
+            ...category,
+            name: legacyName || requiredCategory?.name || "Uncategorized"
+          };
+        });
       } else {
-        saved.categories = structuredClone(demoData.categories);
+        saved.categories = structuredClone(INITIAL_CATEGORIES);
       }
-      demoData.categories.forEach(required => {
-        if (!saved.categories.some(category => category.name === required.name)) {
+      INITIAL_CATEGORIES.forEach(required => {
+        if (!saved.categories.some(category => category.name === required.name || category.id === required.id)) {
           saved.categories.push({ ...required });
         }
       });
       saved.items = saved.items.map(item => {
-        const agriculturalId = saved.categories.find(c => c.name === "Agricultural")?.id;
-        const poultryId = saved.categories.find(c => c.name === "Poultry")?.id;
-        const legacyAgricultural = ["Rice", "Cooking Oil", "Sugar"].includes(item.description);
-        const legacyPoultry = item.description === "Eggs";
         return {
           ...item,
           image: item.image || "",
-          categoryId: legacyAgricultural
-            ? agriculturalId || item.categoryId
-            : legacyPoultry
-              ? poultryId || item.categoryId
-              : item.categoryId || saved.categories[0]?.id || ""
+          categoryId: item.categoryId || saved.categories[0]?.id || ""
         };
       });
       saved.customers = saved.customers.map(c => ({
@@ -76,9 +69,9 @@ function loadState() {
       }));
       return saved;
     }
-    return structuredClone(demoData);
+    return createEmptyState();
   } catch {
-    return structuredClone(demoData);
+    return createEmptyState();
   }
 }
 
@@ -239,8 +232,16 @@ function renderInventory() {
 function renderCategories() {
   document.getElementById("categoryTable").innerHTML = state.categories.map(c => {
     const itemCount = state.items.filter(i => i.categoryId === c.id).length;
-    return `<tr><td>${escapeHtml(c.name)}</td><td>${itemCount}</td><td class="no-print"><div class="action-buttons"><button class="icon-btn edit edit-category" data-id="${c.id}" data-admin aria-label="Edit ${escapeHtml(c.name)}" title="Edit">${editIcon()}</button><button class="icon-btn delete delete-category" data-id="${c.id}" data-admin aria-label="Delete ${escapeHtml(c.name)}" title="Delete">${deleteIcon()}</button></div></td></tr>`;
-  }).join("") || `<tr><td colspan="3">No categories</td></tr>`;
+    const categoryName = escapeHtml(c.name || "Uncategorized");
+    return `<tr>
+      <td><span class="category-name">${categoryName}</span></td>
+      <td><span class="category-count">${itemCount} ${itemCount === 1 ? "item" : "items"}</span></td>
+      <td class="no-print"><div class="action-buttons">
+        <button class="icon-btn edit edit-category" data-id="${c.id}" data-admin aria-label="Edit ${categoryName}" title="Edit">${editIcon()}</button>
+        <button class="icon-btn delete delete-category" data-id="${c.id}" data-admin aria-label="Delete ${categoryName}" title="Delete">${deleteIcon()}</button>
+      </div></td>
+    </tr>`;
+  }).join("") || `<tr><td colspan="3" class="empty-table-message">No categories</td></tr>`;
 }
 
 function renderCustomers() {
@@ -582,12 +583,7 @@ async function hashPassword(password) {
   }
 }
 
-async function initializeAuth() {
-  let users = loadUsers();
-  if (!users.some(user => user.role === "admin")) {
-    users.push({ username: "admin", name: "Administrator", role: "admin", status: "accepted", passwordHash: await hashPassword("admin123") });
-    saveUsers(users);
-  }
+function initializeAuth() {
   try {
     currentUser = JSON.parse(sessionStorage.getItem(SESSION_KEY));
   } catch {
@@ -658,47 +654,68 @@ function applyTheme() {
 }
 
 document.querySelectorAll(".nav-btn").forEach(btn => btn.addEventListener("click", () => navigate(btn.dataset.view)));
+document.getElementById("settingButton").addEventListener("click", () => navigate("codebackup"));
 document.querySelectorAll(".auth-tab").forEach(tab => tab.addEventListener("click", () => showAuthTab(tab.dataset.authTab)));
 document.getElementById("globalSearch").addEventListener("input", e => applySearch(e.target.value));
 document.getElementById("exportCode").addEventListener("click", async () => {
   const status = document.getElementById("codeBackupStatus");
-  status.textContent = "Exporting code...";
+  status.textContent = "Exporting files and records...";
   try {
     const response = await fetch("/api/export");
     const backup = await response.json();
     if (!response.ok) throw new Error(backup.error || "Export failed.");
+    backup.format = "himaya-all-files-records";
+    backup.version = 2;
+    backup.records = {
+      localStorage: Object.fromEntries(Object.keys(localStorage).map(key => [key, localStorage.getItem(key)])),
+      sessionStorage: Object.fromEntries(Object.keys(sessionStorage).map(key => [key, sessionStorage.getItem(key)]))
+    };
     const blob = new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = `himaya-code-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    link.download = `himaya-files-records-${new Date().toISOString().slice(0, 10)}.json`;
     link.style.display = "none";
     document.body.appendChild(link);
     link.click();
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    status.textContent = "All code files exported.";
+    status.textContent = "All files and records exported.";
   } catch (error) {
-    status.textContent = error.message || "Unable to export code.";
+    status.textContent = error.message || "Unable to export files and records.";
   }
 });
 document.getElementById("importCodeFile").addEventListener("change", async e => {
   const file = e.target.files?.[0];
   const status = document.getElementById("codeBackupStatus");
   if (!file) return;
-  status.textContent = "Importing code...";
+  status.textContent = "Importing files and records...";
   try {
     const backupText = await file.text();
+    const backup = JSON.parse(backupText);
+    if (!backup.files || typeof backup.files !== "object") {
+      throw new Error("Invalid backup file.");
+    }
     const response = await fetch("/api/import", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: backupText
+      body: JSON.stringify(backup)
     });
     const result = await response.json();
     if (!response.ok) throw new Error(result.error || "Import failed.");
+    if (backup.records?.localStorage) {
+      for (const [key, value] of Object.entries(backup.records.localStorage)) {
+        if (typeof value === "string") localStorage.setItem(key, value);
+      }
+    }
+    if (backup.records?.sessionStorage) {
+      for (const [key, value] of Object.entries(backup.records.sessionStorage)) {
+        if (typeof value === "string") sessionStorage.setItem(key, value);
+      }
+    }
     status.textContent = result.message;
   } catch (error) {
-    status.textContent = error.message || "Unable to import code.";
+    status.textContent = error.message || "Unable to import files and records.";
   } finally {
     e.target.value = "";
   }
@@ -1037,11 +1054,6 @@ document.getElementById("customerAccounts").addEventListener("click", e => {
 document.getElementById("filterJournal").addEventListener("click", () =>
   renderJournal(document.getElementById("journalFrom").value, document.getElementById("journalTo").value)
 );
-document.getElementById("resetData").addEventListener("click", () => {
-  if (!confirm("Reset all data to demo data?")) return;
-  state = structuredClone(demoData); saveState(); navigate("dashboard"); showToast("Demo data restored");
-});
-
 document.getElementById("printPos").addEventListener("click", () => printView("pos"));
 document.getElementById("printDashboard").addEventListener("click", () => printView("dashboard"));
 document.getElementById("printInventory").addEventListener("click", () => printView("inventory"));

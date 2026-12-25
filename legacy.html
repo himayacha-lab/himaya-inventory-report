@@ -21,7 +21,6 @@
         <label>Username<input id="loginUsername" autocomplete="username" required></label>
         <label>Password<input id="loginPassword" type="password" autocomplete="current-password" required></label>
         <button class="btn primary auth-submit" type="submit">Log In</button>
-        <small class="auth-help">Admin demo: <strong>admin</strong> / <strong>admin123</strong></small>
       </form>
       <form id="signupForm" class="auth-form hidden">
         <h2>Create member account</h2>
@@ -53,9 +52,9 @@
         <button class="nav-btn" data-view="journal">Journal Report</button>
         <button class="nav-btn" data-view="financial">Financial Report</button>
         <button class="nav-btn" data-view="members" data-admin>Member Management</button>
-        <button class="nav-btn" data-view="codebackup" data-admin>Code Backup</button>
+        <button class="nav-btn" data-view="codebackup" data-admin>Import & Export All Files / Records</button>
       </nav>
-      <button class="reset-btn" id="resetData" data-admin>Reset Demo Data</button>
+      <button class="setting-btn" id="settingButton" data-admin>Setting</button>
     </aside>
 
     <main>
@@ -210,7 +209,7 @@
             <div class="form-actions"><button type="button" class="btn secondary" id="cancelCustomerEdit">Cancel</button><button class="btn primary" type="submit" id="customerSubmit">Save Customer</button></div>
           </form>
           <form id="repaymentForm" class="repayment-form hidden" data-admin>
-            <div class="section-title"><h3>Add Repayment</h3><button type="button" class="icon-btn delete" id="closeRepaymentForm" aria-label="Close repayment form">�</button></div>
+            <div class="section-title"><h3>Add Repayment</h3><button type="button" class="icon-btn delete" id="closeRepaymentForm" aria-label="Close repayment form">?</button></div>
             <div class="customer-fields">
               <label>Customer<select id="repaymentCustomer" required></select></label>
               <label>Repayment Date<input id="repaymentDate" type="date" required></label>
@@ -231,7 +230,7 @@
             <div><p class="eyebrow">Admin controls</p><h2>Member Management</h2></div>
           </div>
           <form id="memberEditForm" class="member-edit-form hidden">
-            <div class="section-title"><h3>Edit Member Details</h3><button type="button" class="icon-btn delete" id="cancelMemberEdit" aria-label="Close edit form">�</button></div>
+            <div class="section-title"><h3>Edit Member Details</h3><button type="button" class="icon-btn delete" id="cancelMemberEdit" aria-label="Close edit form">?</button></div>
             <div class="member-edit-fields">
               <label>Full Name<input id="memberEditName" required></label>
               <label>Username<input id="memberEditUsername" required></label>
@@ -251,15 +250,15 @@
       <section id="codebackup" class="view" data-admin>
         <div class="panel">
           <div class="panel-header">
-            <div><p class="eyebrow">Admin tools</p><h2>Code Backup</h2></div>
+            <div><p class="eyebrow">Admin tools</p><h2>Import & Export All Files / Records</h2></div>
           </div>
-          <p>Export every website code file into one JSON backup, or import a previously exported backup.</p>
+          <p>Export every website file and saved record into one JSON backup, or import a previously exported backup.</p>
           <div class="code-file-list">
-            <span>index.html</span><span>src/App.jsx</span><span>src/main.jsx</span><span>legacy.html</span><span>styles.css</span><span>app.js</span><span>server.js</span><span>package.json</span><span>vite.config.mjs</span>
+            <span>index.html</span><span>src/App.jsx</span><span>src/main.jsx</span><span>legacy.html</span><span>styles.css</span><span>app.js</span><span>server.js</span><span>package.json</span><span>package-lock.json</span><span>.gitignore</span><span>vite.config.mjs</span><span>supabase migration</span>
           </div>
           <div class="code-backup-actions no-print">
-            <button class="btn primary" id="exportCode">Export All Code</button>
-            <label class="btn secondary code-import-label">Import Code<input id="importCodeFile" type="file" accept=".json,application/json"></label>
+            <button class="btn primary" id="exportCode">Export All Files & Records</button>
+            <label class="btn secondary code-import-label">Import Files & Records<input id="importCodeFile" type="file" accept=".json,application/json"></label>
           </div>
           <div id="codeBackupStatus" class="code-backup-status" role="status"></div>
         </div>

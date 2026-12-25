@@ -19,6 +19,8 @@ const mimeTypes = {
 };
 const codeFiles = [
   "index.html",
+  ".gitignore",
+  "package-lock.json",
   "src/App.jsx",
   "src/main.jsx",
   "legacy.html",
@@ -26,7 +28,8 @@ const codeFiles = [
   "app.js",
   "server.js",
   "package.json",
-  "vite.config.mjs"
+  "vite.config.mjs",
+  "supabase/migrations/20261224000000_initial_schema.sql"
 ];
 
 function sendJson(response, statusCode, value) {
@@ -75,7 +78,9 @@ async function handleCodeApi(request, response, pathname) {
     request.on("end", async () => {
       try {
         const backup = JSON.parse(body);
-        if (backup.format !== "himaya-code-backup" || backup.version !== 1 || !backup.files) {
+        const supportedFormat = backup.format === "himaya-code-backup" && backup.version === 1
+          || backup.format === "himaya-all-files-records" && backup.version === 2;
+        if (!supportedFormat || !backup.files) {
           sendJson(response, 400, { error: "Invalid Himaya code backup." });
           return;
         }
@@ -105,7 +110,7 @@ async function handleCodeApi(request, response, pathname) {
           throw error;
         }
         sendJson(response, 200, {
-          message: "Code files imported. Reload the browser; restart the server if server.js changed."
+          message: "All files and records imported. Reload the browser; restart the server if server.js changed."
         });
       } catch (error) {
         if (!response.headersSent) {
